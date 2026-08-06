@@ -175,13 +175,20 @@ to search a different state.
 
 | Tool | Description | R | D | I |
 |------|-------------|:-:|:-:|:-:|
-| `immich_albums_list` | List all albums | ✓ | | ✓ |
-| `immich_albums_get` | Get album details and assets | ✓ | | ✓ |
+| `immich_albums_list` | List albums, filterable by shared status, ownership, or name | ✓ | | ✓ |
+| `immich_albums_get` | Get album metadata (see note below) | ✓ | | ✓ |
 | `immich_albums_create` | Create a new album | | | |
 | `immich_albums_update` | Update album name, description, or cover | | | ✓ |
 | `immich_albums_delete` | Delete an album (assets are not deleted) | | ✓ | ✓ |
 | `immich_albums_add_assets` | Add assets to an album | | | ✓ |
 | `immich_albums_remove_assets` | Remove assets from an album | | | ✓ |
+
+**v3.1.0 breaking change**: `immich_albums_list`'s `shared` parameter was renamed to
+`is_shared`, and `is_owned`/`name` filters were added (Immich v3 renamed the underlying
+query param from `shared` to `isShared`). `immich_albums_get` no longer returns the
+album's assets or accepts a `without_assets` parameter — Immich v3's `AlbumResponseDto`
+dropped the `assets` field entirely. Use `immich_search_metadata` with `album_ids` to
+list an album's assets instead.
 
 ### People
 
@@ -200,8 +207,12 @@ to search a different state.
 | `immich_tags_list` | List all tags | ✓ | | ✓ |
 | `immich_tags_get` | Get a tag by ID | ✓ | | ✓ |
 | `immich_tags_create` | Create a tag (use `/` for nested tags) | | | |
-| `immich_tags_update` | Update tag name or color | | | ✓ |
+| `immich_tags_update` | Update a tag's color | | | ✓ |
 | `immich_tags_delete` | Delete a tag | | ✓ | ✓ |
+
+**v3.1.0 breaking change**: `immich_tags_update` no longer accepts a `name` parameter —
+Immich v3's `TagUpdateDto` only supports updating `color`. Tag renaming is not supported
+by the Immich API.
 
 ### Shared Links
 
@@ -212,6 +223,11 @@ to search a different state.
 | `immich_shared_links_create` | Create a shareable URL | | | |
 | `immich_shared_links_update` | Update expiry, password, permissions | | | ✓ |
 | `immich_shared_links_remove` | Revoke a shared link | | ✓ | ✓ |
+
+`immich_shared_links_update` accepts `clear_expires_at: true` to remove an existing
+expiry and make the link permanent (mutually exclusive with `expires_at`). `expires_at`
+on both `create` and `update` accepts a bare date (`2026-12-31`) and normalizes it to a
+UTC datetime — Immich v3 rejects timezone-less datetime strings outright.
 
 ### Activities
 
@@ -300,6 +316,12 @@ Discover unorganized assets in the library:
 - Suggests descriptions from EXIF data
 - Hands off to `immich/organize_album` for album creation
 
+## Error Reporting
+
+When Immich returns a non-2xx response, the error message raised back to the MCP client
+includes the response body (truncated to 2000 characters) — e.g. Immich's Zod validation
+details on a 400. Request headers (including the API key) are never included.
+
 ## Safety Model
 
 All destructive tools (`delete`, `merge`, `remove`) carry `destructiveHint=true` in their MCP annotations, signalling to clients that human confirmation is required before execution. Additional safeguards:
@@ -320,6 +342,21 @@ pytest
 # Run a single test file
 pytest tests/tools/test_assets.py -v
 
+# Lint
+ruff check .
+
 # Type check (optional)
 pyright src/
+```
+
+`tests/contract/` validates every tool's mocked HTTP calls against a vendored copy of the
+Immich OpenAPI spec (method, path, query params, body keys) — run automatically as part of
+`pytest`. `tests/live/` smoke-tests read-only tools against a real Immich server; it's
+excluded by default (`-m "not live"`) and needs its own env vars so it's never confused
+with the mocked test suite's placeholder settings:
+
+```bash
+IMMICH_LIVE_BASE_URL=https://your-immich-server \
+IMMICH_LIVE_API_KEY=your-api-key \
+pytest -m live
 ```

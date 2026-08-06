@@ -55,13 +55,36 @@ async def test_create_tag_with_color(registered):
 
 
 @pytest.mark.asyncio
-async def test_update_tag(registered):
+async def test_update_tag_color(registered):
     mcp, client = registered
     client.put.return_value = {}
 
-    await get_fn(mcp, "immich_tags_update")("t1", name="Adventure")
+    await get_fn(mcp, "immich_tags_update")("t1", color="#FF5733")
 
-    client.put.assert_called_once_with("/api/tags/t1", json={"name": "Adventure"})
+    client.put.assert_called_once_with("/api/tags/t1", json={"color": "#FF5733"})
+
+
+@pytest.mark.asyncio
+async def test_update_tag_clear_color(registered):
+    mcp, client = registered
+    client.put.return_value = {}
+
+    await get_fn(mcp, "immich_tags_update")("t1", color=None)
+
+    client.put.assert_called_once_with("/api/tags/t1", json={"color": None})
+
+
+@pytest.mark.asyncio
+async def test_update_tag_rejects_invalid_color(registered):
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    mcp, client = registered
+    tool = mcp._tool_manager.get_tool("immich_tags_update")
+
+    with pytest.raises(ToolError):
+        await tool.run({"tag_id": "t1", "color": "not-a-color"})
+
+    client.put.assert_not_called()
 
 
 @pytest.mark.asyncio

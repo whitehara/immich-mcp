@@ -27,10 +27,22 @@ async def test_list_shared_filter(registered):
     mcp, client = registered
     client.get.return_value = []
 
-    await get_fn(mcp, "immich_albums_list")(shared=True)
+    await get_fn(mcp, "immich_albums_list")(is_shared=True)
 
     _, kwargs = client.get.call_args
-    assert kwargs["params"]["shared"] is True
+    assert kwargs["params"]["isShared"] is True
+
+
+@pytest.mark.asyncio
+async def test_list_owned_and_name_filters(registered):
+    mcp, client = registered
+    client.get.return_value = []
+
+    await get_fn(mcp, "immich_albums_list")(is_owned=True, name="Trip")
+
+    _, kwargs = client.get.call_args
+    assert kwargs["params"]["isOwned"] is True
+    assert kwargs["params"]["name"] == "Trip"
 
 
 @pytest.mark.asyncio
@@ -40,7 +52,7 @@ async def test_get_album(registered):
 
     result = await get_fn(mcp, "immich_albums_get")("a1")
 
-    client.get.assert_called_once_with("/api/albums/a1", params={"withoutAssets": False})
+    client.get.assert_called_once_with("/api/albums/a1")
     assert result["id"] == "a1"
 
 
@@ -136,8 +148,11 @@ async def test_list_adds_web_url(registered):
 
 
 @pytest.mark.asyncio
-async def test_get_adds_web_url_to_album_and_assets(registered):
+async def test_get_adds_web_url_to_album(registered):
     mcp, client = registered
+    # Immich v3's AlbumResponseDto has no `assets` field, but even if a stray one
+    # showed up in a response, we must not touch it — assets carry no per-asset
+    # web_url here (see immich_search_metadata with album_ids for asset access).
     client.get.return_value = {
         "id": "alb-1",
         "assets": [{"id": "asset-1"}, {"id": "asset-2"}],
@@ -147,7 +162,7 @@ async def test_get_adds_web_url_to_album_and_assets(registered):
 
     assert "web_url" in result
     assert "alb-1" in result["web_url"]
-    assert all("web_url" in a for a in result["assets"])
+    assert all("web_url" not in a for a in result["assets"])
 
 
 @pytest.mark.asyncio

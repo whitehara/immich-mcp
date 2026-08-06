@@ -68,10 +68,8 @@ HTTP: dict[str, dict | Callable[[Path], dict]] = {
     "immich_search_metadata": {"query": "beach"},
     "immich_search_smart": {"query": "sunset at the beach"},
     "immich_search_explore": {},
-    # shared=True triggers the known GET /albums ?shared drift (D7) — leaving it
-    # unset would never send the param and the contract test's ledger-integrity
-    # check would flag KNOWN_DRIFT as stale.
-    "immich_albums_list": {"shared": True},
+    # Exercise all three albums_list filters so each is validated against the spec.
+    "immich_albums_list": {"is_shared": True, "is_owned": True, "name": "Trip"},
     "immich_albums_get": {"album_id": "album-11111111-1111-1111-1111-111111111111"},
     "immich_albums_create": {"album_name": "Contract Test Album"},
     "immich_albums_update": {"album_id": "album-11111111-1111-1111-1111-111111111111", "album_name": "Renamed"},
@@ -95,12 +93,8 @@ HTTP: dict[str, dict | Callable[[Path], dict]] = {
     "immich_tags_list": {},
     "immich_tags_get": {"tag_id": "tag-11111111-1111-1111-1111-111111111111"},
     "immich_tags_create": {"name": "Travel/Japan"},
-    # name= triggers the known PUT /tags/{id} body key "name" drift (D7) — omitting
-    # it would never send the key and the ledger-integrity check would flag
-    # KNOWN_DRIFT as stale.
     "immich_tags_update": {
         "tag_id": "tag-11111111-1111-1111-1111-111111111111",
-        "name": "Renamed Tag",
         "color": "#ff0000",
     },
     "immich_tags_delete": {"tag_id": "tag-11111111-1111-1111-1111-111111111111"},
@@ -110,6 +104,7 @@ HTTP: dict[str, dict | Callable[[Path], dict]] = {
     "immich_shared_links_update": {
         "shared_link_id": "link-11111111-1111-1111-1111-111111111111",
         "allow_download": False,
+        "clear_expires_at": True,
     },
     "immich_shared_links_remove": {"shared_link_id": "link-11111111-1111-1111-1111-111111111111"},
     "immich_activities_list": {"album_id": "album-11111111-1111-1111-1111-111111111111"},

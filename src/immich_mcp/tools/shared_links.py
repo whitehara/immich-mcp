@@ -5,6 +5,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from ..client import get_client
+from ..utils import normalize_datetime
 
 
 def register(mcp: FastMCP) -> None:
@@ -55,7 +56,7 @@ def register(mcp: FastMCP) -> None:
         if asset_ids:
             body["assetIds"] = asset_ids
         if expires_at:
-            body["expiresAt"] = expires_at
+            body["expiresAt"] = normalize_datetime(expires_at, end_of_day=True)
         if password:
             body["password"] = password
         if description:
@@ -71,15 +72,20 @@ def register(mcp: FastMCP) -> None:
     async def shared_links_update(
         shared_link_id: Annotated[str, Field(description="Shared link UUID")],
         expires_at: Annotated[str | None, Field(description="Expiry datetime in ISO 8601 format")] = None,
+        clear_expires_at: Annotated[bool, Field(description="Remove the expiry, making the link permanent")] = False,
         allow_download: bool | None = None,
         allow_upload: bool | None = None,
         show_metadata: bool | None = None,
         password: str | None = None,
         description: str | None = None,
     ) -> dict:
+        if expires_at is not None and clear_expires_at:
+            raise ValueError("expires_at and clear_expires_at are mutually exclusive")
         body: dict = {}
-        if expires_at is not None:
-            body["expiresAt"] = expires_at
+        if clear_expires_at:
+            body["expiresAt"] = None
+        elif expires_at is not None:
+            body["expiresAt"] = normalize_datetime(expires_at, end_of_day=True)
         if allow_download is not None:
             body["allowDownload"] = allow_download
         if allow_upload is not None:

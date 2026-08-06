@@ -74,6 +74,39 @@ async def test_update_shared_link(registered):
 
 
 @pytest.mark.asyncio
+async def test_update_shared_link_normalizes_expiry_date(registered):
+    mcp, client = registered
+    client.patch.return_value = {}
+
+    await get_fn(mcp, "immich_shared_links_update")("sl1", expires_at="2026-12-31")
+
+    _, kwargs = client.patch.call_args
+    assert kwargs["json"]["expiresAt"] == "2026-12-31T23:59:59.999Z"
+
+
+@pytest.mark.asyncio
+async def test_update_shared_link_clear_expiry(registered):
+    mcp, client = registered
+    client.patch.return_value = {}
+
+    await get_fn(mcp, "immich_shared_links_update")("sl1", clear_expires_at=True)
+
+    client.patch.assert_called_once_with(
+        "/api/shared-links/sl1", json={"expiresAt": None}
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_shared_link_rejects_expiry_and_clear_together(registered):
+    mcp, _ = registered
+
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        await get_fn(mcp, "immich_shared_links_update")(
+            "sl1", expires_at="2026-12-31", clear_expires_at=True
+        )
+
+
+@pytest.mark.asyncio
 async def test_remove_shared_link(registered):
     mcp, client = registered
 

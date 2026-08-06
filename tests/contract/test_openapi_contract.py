@@ -4,8 +4,9 @@ See .claude/phases/decisions.md (D6/D7/D16/D17) and .claude/phases/phase3b.md fo
 design this implements. In short: register every tool against a recording fake of
 ImmichClient, invoke each one (see tool_invocations.py), and check that every
 (method, path, query params, body keys) tuple it produced is documented in the spec —
-except the three known, tracked drifts in KNOWN_DRIFT, which flip from "test failure"
-to "must have actually occurred, or the ledger itself has gone stale".
+except any drifts tracked in KNOWN_DRIFT, which flip from "test failure" to "must have
+actually occurred, or the ledger itself has gone stale" (KNOWN_DRIFT is currently empty —
+phase 4 fixed the three drifts it used to hold).
 
 This only checks that keys/paths/methods are documented — not types, enums, or
 required-ness (see D6's stated limitation).
@@ -26,14 +27,12 @@ SPEC_PATH = Path(__file__).parent / "immich-openapi-v3.1.0.json"
 SPEC = json.loads(SPEC_PATH.read_text())
 BASE_PATH = SPEC["servers"][0]["url"]
 
-# D7: the three Immich v3.1.0 contract drifts this repo hasn't fixed yet (tracked for
-# phase 4). (method, spec_path, kind, key) — spec_path is the *spec's* path key
-# (no /api prefix, template braces as written in the spec).
-KNOWN_DRIFT: set[tuple[str, str, str, str]] = {
-    ("GET", "/albums", "query_param", "shared"),
-    ("GET", "/albums/{id}", "query_param", "withoutAssets"),
-    ("PUT", "/tags/{id}", "body_key", "name"),
-}
+# Ledger of accepted Immich v3.1.0 contract drifts this repo hasn't fixed yet. Empty as
+# of phase 4 (D19) — the three entries it used to hold (GET /albums's shared query param,
+# GET /albums/{id}'s withoutAssets, PUT /tags/{id}'s name body key) were fixed in that
+# phase. (method, spec_path, kind, key) — spec_path is the *spec's* path key (no /api
+# prefix, template braces as written in the spec).
+KNOWN_DRIFT: set[tuple[str, str, str, str]] = set()
 
 
 def test_spec_uses_expected_base_path():
@@ -229,6 +228,5 @@ async def test_all_calls_match_spec(recording_client, tmp_path):
     # --- KNOWN_DRIFT ledger integrity: every declared drift must have actually
     # fired above, or the entry is stale (already fixed, or the spec changed under
     # it) and must be removed rather than left to silently stop testing anything.
-    assert len(KNOWN_DRIFT) == 3
     stale = KNOWN_DRIFT - drift_hits
     assert not stale, f"KNOWN_DRIFT entries never triggered this run (stale, remove them): {stale}"

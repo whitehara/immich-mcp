@@ -45,21 +45,21 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(
         name="immich_tags_update",
-        description="Update a tag's name or color.",
+        description="Update a tag's color.",
         annotations=ToolAnnotations(title="immich Update Tag", idempotentHint=True),
     )
     async def tags_update(
         tag_id: Annotated[str, Field(description="Tag UUID")],
-        name: str | None = None,
-        color: str | None = None,
+        color: Annotated[
+            str | None,
+            Field(
+                pattern=r"^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+                description="Hex color, or None to clear",
+            ),
+        ],
     ) -> dict:
-        body: dict = {}
-        if name:
-            body["name"] = name
-        if color:
-            body["color"] = color
         client = get_client()
-        return await client.put(f"/api/tags/{tag_id}", json=body)
+        return await client.put(f"/api/tags/{tag_id}", json={"color": color})
 
     @mcp.tool(
         name="immich_tags_delete",

@@ -22,7 +22,15 @@ class ImmichClient:
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         response = await self._http.request(method, path, **kwargs)
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            body = response.text[:2000]
+            raise httpx.HTTPStatusError(
+                f"{exc}\nResponse body: {body}",
+                request=exc.request,
+                response=exc.response,
+            ) from exc
         return response.json() if response.content else None
 
     async def get(self, path: str, **kwargs: Any) -> Any:

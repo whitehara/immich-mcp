@@ -5,45 +5,50 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from ..client import get_client
-from ..utils import album_web_url, asset_web_url
+from ..utils import album_web_url
 
 
 def _add_album_web_url(album: dict) -> dict:
     if "id" in album:
         album["web_url"] = album_web_url(album["id"])
-    for asset in album.get("assets", []):
-        if "id" in asset:
-            asset["web_url"] = asset_web_url(asset["id"])
     return album
 
 
 def register(mcp: FastMCP) -> None:
     @mcp.tool(
         name="immich_albums_list",
-        description="List all albums. Optionally filter by shared status.",
+        description="List albums. Filter by shared status, ownership, or name.",
         annotations=ToolAnnotations(title="immich List Albums", readOnlyHint=True, idempotentHint=True),
     )
-    async def albums_list(shared: bool | None = None) -> list:
+    async def albums_list(
+        is_shared: bool | None = None,
+        is_owned: bool | None = None,
+        name: str | None = None,
+    ) -> list:
         params: dict = {}
-        if shared is not None:
-            params["shared"] = shared
+        if is_shared is not None:
+            params["isShared"] = is_shared
+        if is_owned is not None:
+            params["isOwned"] = is_owned
+        if name is not None:
+            params["name"] = name
         client = get_client()
         albums: list = await client.get("/api/albums", params=params)
         return [_add_album_web_url(a) for a in albums]
 
     @mcp.tool(
         name="immich_albums_get",
-        description="Get full details of an album including its assets.",
+        description=(
+            "Get album metadata. Assets are not included — use immich_search_metadata "
+            "with album_ids."
+        ),
         annotations=ToolAnnotations(title="immich Get Album", readOnlyHint=True, idempotentHint=True),
     )
     async def albums_get(
         album_id: Annotated[str, Field(description="Album UUID")],
-        without_assets: bool = False,
     ) -> dict:
         client = get_client()
-        album: dict = await client.get(
-            f"/api/albums/{album_id}", params={"withoutAssets": without_assets}
-        )
+        album: dict = await client.get(f"/api/albums/{album_id}")
         return _add_album_web_url(album)
 
     @mcp.tool(
