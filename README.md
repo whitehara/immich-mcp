@@ -144,7 +144,7 @@ Each tool also carries a human-readable `title` annotation used by MCP clients f
 
 | Tool | Description | R | D | I |
 |------|-------------|:-:|:-:|:-:|
-| `immich_assets_list` | List assets with filters (favorite, archived, trashed, type) | ✓ | | ✓ |
+| `immich_assets_list` | List assets with filters (favorite, visibility, trashed, type), via metadata search | ✓ | | ✓ |
 | `immich_assets_get` | Get full metadata for a single asset | ✓ | | ✓ |
 | `immich_assets_view` | Get thumbnail, original, and web UI URLs for an asset | ✓ | | ✓ |
 | `immich_assets_upload` | Upload an asset from a local file path or URL | | | |
@@ -153,13 +153,23 @@ Each tool also carries a human-readable `title` annotation used by MCP clients f
 | `immich_assets_delete` | Delete assets, optionally permanently (dry_run supported) | | ✓ | ✓ |
 | `immich_assets_statistics` | Get counts by asset type | ✓ | | ✓ |
 
+> **v3.1.0 breaking change**: `immich_assets_list` previously called the non-existent
+> `GET /api/assets` endpoint and always failed. It now uses `POST /api/search/metadata`
+> and returns `{count, next_page, items}` instead of a bare list.
+
 ### Search
 
 | Tool | Description | R | D | I |
 |------|-------------|:-:|:-:|:-:|
-| `immich_search_metadata` | Filter by date, type, location, camera, person, filename | ✓ | | |
+| `immich_search_metadata` | Filter by date, type, location, camera, person, album, tag, filename | ✓ | | |
 | `immich_search_smart` | Semantic/CLIP search with natural language queries | ✓ | | |
 | `immich_search_explore` | Discover popular places, people, and things | ✓ | | ✓ |
+
+`immich_search_metadata` and `immich_search_smart` default `visibility` to `"timeline"`.
+Immich v3 defaults to returning every visibility except `"locked"` when `visibility` is
+omitted, which would silently mix archived and hidden assets into results; the explicit
+default here preserves the previous timeline-only behavior. Pass `visibility` explicitly
+to search a different state.
 
 ### Albums
 

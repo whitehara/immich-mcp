@@ -10,23 +10,22 @@ Find and organize photos that lack tags, albums, or descriptions in the Immich l
 ## Steps
 
 1. Identify untagged/unorganized assets:
-   - Call `immich.assets.statistics` to understand the library size
-   - Use `immich.search.metadata` to find assets not belonging to albums
-     (Note: Immich API does not directly filter by "no album" — use the explore endpoint
-     and cross-reference with `immich.albums.list` to identify orphaned assets)
-   - Use `immich.search.smart` with queries like "unlabeled", "no people", etc.
+   - Call `immich_assets_statistics` to understand the library size
+   - Use `immich_search_metadata` with `is_not_in_album=true` to find assets not
+     belonging to any album directly
+   - Use `immich_search_smart` with queries like "unlabeled", "no people", etc.
      to surface assets that may lack recognition data
 
 2. Categorize what is missing:
    - No album membership → candidate for album organization (suggest `immich/organize_album`)
    - No description → offer to generate descriptions using visual content
-   - No recognized people → may need manual face assignment via `immich.people.update`
+   - No recognized people → may need manual face assignment via `immich_people_update`
    - Not favorited and no rating → ask user if they want to review
 
 3. For assets without descriptions:
-   - Retrieve the asset metadata with `immich.assets.get`
+   - Retrieve the asset metadata with `immich_assets_get`
    - Use available EXIF data (date, location, camera) to suggest a description
-   - Ask user to confirm or edit before applying via `immich.assets.update`
+   - Ask user to confirm or edit before applying via `immich_assets_update`
 
 4. For assets not in any album:
    - Group by date (using `takenDate` from EXIF) or location (`city`, `country`)
@@ -42,7 +41,9 @@ Find and organize photos that lack tags, albums, or descriptions in the Immich l
 ## Tips
 
 - Process in batches of 50-100 assets to avoid overwhelming results
-- Prioritize assets that are not archived and not trashed
+- Prioritize assets that are not archived and not trashed. `immich_search_metadata`
+  defaults `visibility` to `"timeline"`, which already excludes archived and hidden
+  assets — no extra filter is needed for the common case
 - Favorited assets without albums are still "organized" by the user's intent — do not force them into albums
-- Use `immich.tags.list` to understand existing tag taxonomy before creating new tags
+- Use `immich_tags_list` to understand existing tag taxonomy before creating new tags
 """

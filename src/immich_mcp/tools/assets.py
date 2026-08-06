@@ -1,5 +1,4 @@
 import mimetypes
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
@@ -10,9 +9,16 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from ..client import get_client
-from ..utils import asset_original_url, asset_thumbnail_url, asset_web_url
+from ..utils import (
+    asset_original_url,
+    asset_thumbnail_url,
+    asset_web_url,
+    normalize_datetime,
+    visibility_from_archived,
+)
 
 _AssetType = Literal["IMAGE", "VIDEO", "AUDIO", "OTHER"]
+_Visibility = Literal["timeline", "archive", "hidden", "locked"]
 
 
 def _add_web_url(asset: dict) -> dict:
@@ -24,29 +30,43 @@ def _add_web_url(asset: dict) -> dict:
 def register(mcp: FastMCP) -> None:
     @mcp.tool(
         name="immich_assets_list",
-        description="List assets with optional filters. Returns paginated results.",
+        description=(
+            "List assets with optional filters, via metadata search. Returns paginated results "
+            "as {count, next_page, items}. v3.1.0 breaking change: previously called GET "
+            "/api/assets (which does not exist on any Immich version); now uses "
+            "POST /api/search/metadata. The response shape changed from a bare list to a dict."
+        ),
         annotations=ToolAnnotations(title="immich List Assets", readOnlyHint=True, idempotentHint=True),
     )
     async def assets_list(
         page: Annotated[int, Field(ge=1, description="Page number")] = 1,
         page_size: Annotated[int, Field(ge=1, le=1000, description="Results per page")] = 50,
         is_favorite: bool | None = None,
-        is_archived: bool | None = None,
-        is_trashed: bool | None = None,
+        visibility: Annotated[_Visibility | None, Field(description="Filter by visibility state")] = None,
+        with_deleted: Annotated[bool, Field(description="Include trashed assets in the results")] = False,
+        trashed_after: Annotated[
+            str | None, Field(description="Only include assets trashed on/after this date (YYYY-MM-DD or ISO 8601)")
+        ] = None,
         type: Annotated[_AssetType | None, Field(description="Filter by asset type")] = None,
-    ) -> list:
-        params: dict = {"page": page, "pageSize": page_size}
+    ) -> dict:
+        body: dict = {"page": page, "size": page_size, "withExif": True, "withDeleted": with_deleted}
         if is_favorite is not None:
-            params["isFavorite"] = is_favorite
-        if is_archived is not None:
-            params["isArchived"] = is_archived
-        if is_trashed is not None:
-            params["isTrashed"] = is_trashed
+            body["isFavorite"] = is_favorite
+        if visibility is not None:
+            body["visibility"] = visibility
+        if trashed_after is not None:
+            body["trashedAfter"] = normalize_datetime(trashed_after)
         if type is not None:
-            params["type"] = type
+            body["type"] = type
         client = get_client()
-        assets: list = await client.get("/api/assets", params=params)
-        return [_add_web_url(a) for a in assets]
+        result = await client.post("/api/search/metadata", json=body)
+        assets_block = (result or {}).get("assets") or {}
+        items = [_add_web_url(a) for a in assets_block.get("items", [])]
+        return {
+            "count": len(items),
+            "next_page": assets_block.get("nextPage"),
+            "items": items,
+        }
 
     @mcp.tool(
         name="immich_assets_get",
@@ -90,7 +110,7 @@ def register(mcp: FastMCP) -> None:
     )
     async def assets_upload(
         source: Annotated[str, Field(description="Local file path or http/https URL to upload")],
-        device_asset_id: str = "",
+        filename: Annotated[str | None, Field(description="Override the filename recorded in Immich")] = None,
         file_created_at: str = "",
         file_modified_at: str = "",
         is_favorite: bool = False,
@@ -102,24 +122,24 @@ def register(mcp: FastMCP) -> None:
                 response = await http.get(source)
                 response.raise_for_status()
                 file_content = response.content
-                filename = source.rstrip("/").split("/")[-1].split("?")[0] or "upload"
+                derived_filename = source.rstrip("/").split("/")[-1].split("?")[0] or "upload"
                 content_type = response.headers.get("content-type", "")
                 mime_type = (
                     content_type.split(";")[0].strip()
-                    or mimetypes.guess_type(filename)[0]
+                    or mimetypes.guess_type(derived_filename)[0]
                     or "application/octet-stream"
                 )
         else:
             path = Path(source)
             with open(path, "rb") as f:
                 file_content = f.read()
-            filename = path.name
+            derived_filename = path.name
             mime_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+
+        filename = filename or derived_filename
 
         now = datetime.now(timezone.utc).isoformat()
         data = {
-            "deviceAssetId": device_asset_id or str(uuid.uuid4()),
-            "deviceId": "immich-mcp",
             "fileCreatedAt": file_created_at or now,
             "fileModifiedAt": file_modified_at or now,
             "isFavorite": str(is_favorite).lower(),
@@ -138,15 +158,18 @@ def register(mcp: FastMCP) -> None:
     async def assets_update(
         asset_id: Annotated[str, Field(description="Asset UUID")],
         is_favorite: bool | None = None,
-        is_archived: bool | None = None,
+        is_archived: Annotated[
+            bool | None, Field(description="True archives the asset, False returns it to the timeline")
+        ] = None,
         description: str | None = None,
         rating: Annotated[int, Field(ge=0, le=5, description="Rating from 0 to 5")] | None = None,
     ) -> dict:
         body: dict = {}
         if is_favorite is not None:
             body["isFavorite"] = is_favorite
-        if is_archived is not None:
-            body["isArchived"] = is_archived
+        visibility = visibility_from_archived(is_archived)
+        if visibility is not None:
+            body["visibility"] = visibility
         if description is not None:
             body["description"] = description
         if rating is not None:
@@ -162,10 +185,13 @@ def register(mcp: FastMCP) -> None:
     async def assets_bulk_update(
         asset_ids: Annotated[list[str], Field(description="List of asset UUIDs to update")],
         is_favorite: bool | None = None,
-        is_archived: bool | None = None,
+        is_archived: Annotated[
+            bool | None, Field(description="True archives the assets, False returns them to the timeline")
+        ] = None,
         rating: Annotated[int, Field(ge=0, le=5, description="Rating from 0 to 5")] | None = None,
         dry_run: Annotated[bool, Field(description="Preview changes without modifying any assets")] = True,
     ) -> dict:
+        visibility = visibility_from_archived(is_archived)
         if dry_run:
             return {
                 "dry_run": True,
@@ -175,7 +201,7 @@ def register(mcp: FastMCP) -> None:
                     k: v
                     for k, v in {
                         "isFavorite": is_favorite,
-                        "isArchived": is_archived,
+                        "visibility": visibility,
                         "rating": rating,
                     }.items()
                     if v is not None
@@ -184,8 +210,8 @@ def register(mcp: FastMCP) -> None:
         body: dict = {"ids": asset_ids}
         if is_favorite is not None:
             body["isFavorite"] = is_favorite
-        if is_archived is not None:
-            body["isArchived"] = is_archived
+        if visibility is not None:
+            body["visibility"] = visibility
         if rating is not None:
             body["rating"] = rating
         client = get_client()
