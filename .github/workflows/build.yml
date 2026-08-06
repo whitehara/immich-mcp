@@ -20,6 +20,9 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[dev]"
 
+      - name: Run lint
+        run: ruff check .
+
       - name: Run tests
         run: pytest
 
