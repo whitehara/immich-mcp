@@ -58,11 +58,14 @@ Review and safely clean up duplicate photos in the Immich library.
         user explicitly approved). `keep_asset_ids` can usually be omitted — every
         other asset in the group is kept automatically.
       - Whether `trash_asset_ids` moves assets to trash (restorable) or deletes
-        them permanently depends on the server's trash feature setting — check
-        `immich_capabilities` first. If trash is disabled on the server, prefer
-        option (b) instead: `immich_duplicates_delete(force=false)` followed by
+        them permanently depends on the server's trash feature setting. The tool
+        detects this automatically and blocks the call (no deletion happens) if
+        trash is disabled server-wide, unless `allow_permanent_delete=true` is
+        passed. If blocked, prefer option (b) instead:
+        `immich_duplicates_delete(force=false)` followed by
         `immich_duplicates_dismiss` always goes to trash regardless of that setting.
-      - Call with `dry_run=true` first to confirm, then `dry_run=false` to execute
+      - Call with `dry_run=true` first to confirm (the response includes
+        `trash_enabled`), then `dry_run=false` to execute
 
    **b) Delete individual assets** — use only when not resolving the whole group
       (e.g. the user wants to delete a specific asset without touching the rest

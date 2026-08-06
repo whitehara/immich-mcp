@@ -172,6 +172,29 @@ def _remove_resolved_groups_from_cache(duplicate_ids: list[str], trashed_ids: li
     _cache = [entry for entry in _cache if entry.get("duplicateId") not in resolved]
 
 
+async def _fetch_trash_enabled() -> bool | None:
+    """Check whether the server's trash feature is enabled, or None if unknown.
+
+    Determines whether POST /api/duplicates/resolve's trashAssetIds moves assets to
+    Immich's trash (restorable) or deletes them permanently — Immich's resolveGroup()
+    branches on this server-wide setting. GET /api/system-config requires admin
+    permissions this tool's API key may not have (403); GET /api/server/features
+    (used by immich_capabilities) exposes the same fact via a required "trash" boolean
+    without elevated permissions. Any failure (network error, unexpected shape, a
+    non-bool "trash" value) is treated as unknown rather than raised, since callers
+    fall back to a conservative "don't block" path on unknown.
+    """
+    try:
+        features = await get_client().get("/api/server/features")
+    except Exception as exc:
+        _log.warning("Failed to fetch /api/server/features: %s", exc)
+        return None
+    if not isinstance(features, dict):
+        return None
+    trash = features.get("trash")
+    return trash if isinstance(trash, bool) else None
+
+
 def _format_score(mime_type: str | None) -> int:
     if not mime_type:
         return 0
@@ -421,13 +444,12 @@ def register(mcp: FastMCP) -> None:
             "Resolve a duplicate group atomically: mark which assets to keep and which to trash "
             "in a single Immich API call, then clear the group from the duplicate list. Prefer "
             "this over immich_duplicates_delete when resolving a group from "
-            "immich_duplicates_list. Whether trash_asset_ids moves assets to trash (restorable) "
-            "or deletes them permanently depends on the server's trash feature setting — check "
-            "immich_capabilities first. If trash is disabled, prefer immich_duplicates_delete "
-            "(force=false) followed by immich_duplicates_dismiss instead, which always goes to "
-            "trash regardless of that setting. If keep_asset_ids is omitted, every asset in the "
-            "group not listed in trash_asset_ids is kept automatically — Immich requires every "
-            "asset in the group to be classified as either kept or trashed. Always run with "
+            "immich_duplicates_list. If the server's trash feature is disabled, trash_asset_ids "
+            "permanently deletes files instead of trashing them — this is detected "
+            "automatically and blocked unless allow_permanent_delete=true; dry_run reports "
+            "trash_enabled either way. If keep_asset_ids is omitted, every asset in the group "
+            "not listed in trash_asset_ids is kept automatically — Immich requires every asset "
+            "in the group to be classified as either kept or trashed. Always run with "
             "dry_run=true first."
         ),
         annotations=ToolAnnotations(title="immich Resolve Duplicate Group", destructiveHint=True, idempotentHint=True),
@@ -440,6 +462,10 @@ def register(mcp: FastMCP) -> None:
             Field(description="Asset UUIDs to keep; if omitted, every other asset in the group is kept"),
         ] = None,
         dry_run: Annotated[bool, Field(description="Preview without making changes")] = True,
+        allow_permanent_delete: Annotated[
+            bool,
+            Field(description="Allow permanent deletion when the server's trash feature is disabled"),
+        ] = False,
     ) -> dict:
         if not trash_asset_ids:
             return {"error": "trash_asset_ids must not be empty"}
@@ -468,12 +494,32 @@ def register(mcp: FastMCP) -> None:
                     "missing_asset_ids": sorted(missing),
                 }
 
+        trash_enabled = await _fetch_trash_enabled()
+        permanent_delete_hint = (
+            "The server's trash feature is disabled, so trash_asset_ids would permanently "
+            "delete files with no way to restore them. Pass allow_permanent_delete=true to "
+            "proceed anyway, or use immich_duplicates_delete(force=false) followed by "
+            "immich_duplicates_dismiss instead — that path always goes to trash regardless "
+            "of this server setting."
+        )
+
         if dry_run:
-            return {
+            result = {
                 "dry_run": True,
                 "duplicate_id": duplicate_id,
                 "keep_asset_ids": keep_asset_ids,
                 "trash_asset_ids": trash_asset_ids,
+                "trash_enabled": trash_enabled,
+            }
+            if trash_enabled is False:
+                result["warning"] = permanent_delete_hint
+            return result
+
+        if trash_enabled is False and not allow_permanent_delete:
+            return {
+                "error": "Blocked: the server's trash feature is disabled.",
+                "trash_enabled": False,
+                "hint": permanent_delete_hint,
             }
 
         client = get_client()
@@ -499,5 +545,6 @@ def register(mcp: FastMCP) -> None:
             "success": success,
             "keep_asset_ids": keep_asset_ids,
             "trash_asset_ids": trash_asset_ids,
+            "trash_enabled": trash_enabled,
             "result": raw,
         }

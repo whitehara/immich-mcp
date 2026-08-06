@@ -913,6 +913,121 @@ async def test_resolve_does_not_touch_cache_on_server_failure(registered):
     assert len(dup_mod._cache) == 1
 
 
+@pytest.mark.asyncio
+async def test_resolve_dry_run_reports_trash_enabled_true(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("keep-id"), make_asset("trash-id")]}
+    ]
+    client.get.return_value = {"trash": True}
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["trash-id"])
+
+    client.get.assert_called_once_with("/api/server/features")
+    assert result["trash_enabled"] is True
+    assert "warning" not in result
+
+
+@pytest.mark.asyncio
+async def test_resolve_dry_run_warns_when_trash_disabled(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("keep-id"), make_asset("trash-id")]}
+    ]
+    client.get.return_value = {"trash": False}
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["trash-id"])
+
+    client.post.assert_not_called()
+    assert result["trash_enabled"] is False
+    assert "warning" in result
+
+
+@pytest.mark.asyncio
+async def test_resolve_blocks_when_trash_disabled_and_not_allowed(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+    client.get.return_value = {"trash": False}
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["a2"], dry_run=False)
+
+    client.post.assert_not_called()
+    assert "error" in result
+    assert result["trash_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_resolve_proceeds_when_trash_disabled_and_allowed(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+    client.get.return_value = {"trash": False}
+    client.post.return_value = [{"id": "dup-1", "success": True}]
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")(
+        "dup-1", ["a2"], dry_run=False, allow_permanent_delete=True
+    )
+
+    client.post.assert_called_once()
+    assert result["success"] is True
+
+
+@pytest.mark.asyncio
+async def test_resolve_proceeds_when_trash_check_fails(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+    client.get.side_effect = Exception("network error")
+    client.post.return_value = [{"id": "dup-1", "success": True}]
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["a2"], dry_run=False)
+
+    client.post.assert_called_once()
+    assert result["trash_enabled"] is None
+
+
+@pytest.mark.asyncio
+async def test_resolve_treats_non_bool_trash_field_as_unknown(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+    client.get.return_value = {"trash": "true"}
+    client.post.return_value = [{"id": "dup-1", "success": True}]
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["a2"], dry_run=False)
+
+    client.post.assert_called_once()
+    assert result["trash_enabled"] is None
+
+
+@pytest.mark.asyncio
+async def test_resolve_does_not_leak_allow_permanent_delete_into_request_body(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+    client.get.return_value = {"trash": True}
+    client.post.return_value = [{"id": "dup-1", "success": True}]
+
+    await get_fn(mcp, "immich_duplicates_resolve")(
+        "dup-1", ["a2"], dry_run=False, allow_permanent_delete=True
+    )
+
+    client.post.assert_called_once_with(
+        "/api/duplicates/resolve",
+        json={
+            "groups": [
+                {"duplicateId": "dup-1", "keepAssetIds": ["a1"], "trashAssetIds": ["a2"]}
+            ]
+        },
+    )
+
+
 def test_resolve_is_destructive(registered):
     mcp, _ = registered
     ann = get_annotations(mcp, "immich_duplicates_resolve")

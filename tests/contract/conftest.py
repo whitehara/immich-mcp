@@ -24,6 +24,14 @@ instead of exercising the real path:
   - GET /api/albums/statistics returns {"owned", "shared", "notShared"} and must be
     matched *before* the GET /api/albums/ prefix rule below, or it gets the album-shaped
     fallback instead.
+
+D24/D25 (phase 7b) add one more: GET /api/server/features must return {"trash": True}
+(not the generic GET fallback of []) — duplicates_resolve's dry_run=False contract
+invocation calls this endpoint to decide whether to proceed, and a non-dict/non-bool
+result is treated as "unknown" (doesn't block) rather than "disabled" (blocks), so the
+fallback wouldn't actually break the resolve HTTP-call assertion either way. It's given
+explicitly regardless, so the contract exercises the True branch deterministically
+rather than leaving it to fall through the generic GET default.
 """
 
 from dataclasses import dataclass, field
@@ -89,6 +97,8 @@ class RecordingClient:
             return {"count": 1}
         if method == "GET" and path == "/api/albums/statistics":
             return {"owned": 1, "shared": 0, "notShared": 1}
+        if method == "GET" and path == "/api/server/features":
+            return {"trash": True}
         if method == "GET" and path.startswith("/api/albums/"):
             # albums.py's _add_album_web_url() calls album.get("assets", []) on
             # whatever GET /api/albums/{id} returns; the general GET fallback below

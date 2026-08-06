@@ -42,4 +42,6 @@ async def test_search_metadata_reachable(live_client: httpx.AsyncClient):
 async def test_server_features_reachable(live_client: httpx.AsyncClient):
     response = await live_client.get("/api/server/features")
     response.raise_for_status()
-    assert isinstance(response.json(), dict)
+    body = response.json()
+    assert isinstance(body, dict)
+    assert isinstance(body.get("trash"), bool)

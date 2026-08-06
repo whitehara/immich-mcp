@@ -254,15 +254,21 @@ UTC datetime — Immich v3 rejects timezone-less datetime strings outright.
 
 Whether `immich_duplicates_resolve`'s `trash_asset_ids` moves matched assets to
 trash (restorable) or deletes them permanently depends on the target server's
-trash feature setting (`GET /api/server/features`, surfaced by
-`immich_capabilities`) — Immich v3.1.0's `resolveGroup()` skips the trash
-entirely and deletes files on disk when that feature is disabled server-wide.
-If keep/trash from a duplicate group is going to happen on a server where you
-haven't confirmed trash is enabled, use `immich_duplicates_delete(force=false)`
-followed by `immich_duplicates_dismiss` instead — that path always goes to
-trash regardless of the server's trash setting. If `keep_asset_ids` is
-omitted, every other asset in the group is kept automatically; Immich requires
-every asset in a group to be classified as either kept or trashed.
+trash feature setting (`GET /api/server/features`) — Immich v3.1.0's
+`resolveGroup()` skips the trash entirely and deletes files on disk when that
+feature is disabled server-wide. The tool checks this automatically on every
+non-dry-run call: if the server's trash feature is disabled, the call is
+blocked (no HTTP mutation happens) unless `allow_permanent_delete=true` is
+passed explicitly. `dry_run=true` always reports the detected `trash_enabled`
+value (`true`/`false`/`null` if the check itself failed) without blocking,
+so a `null` result never blocks a subsequent real call — it's treated as
+"unknown," not "disabled." If keep/trash from a duplicate group is going to
+happen on a server where you haven't confirmed trash is enabled, you can
+instead use `immich_duplicates_delete(force=false)` followed by
+`immich_duplicates_dismiss` — that path always goes to trash regardless of
+the server's trash setting. If `keep_asset_ids` is omitted, every other asset
+in the group is kept automatically; Immich requires every asset in a group to
+be classified as either kept or trashed.
 
 #### Pagination
 
