@@ -216,7 +216,7 @@ Each tool also carries a human-readable `title` annotation used by MCP clients f
 
 | Tool | Description | R | D | I |
 |------|-------------|:-:|:-:|:-:|
-| `immich_duplicates_list` | List duplicate groups with analysis (format score, resolution, protection status). Paginated (`page`/`page_size`, default 50 groups/page). Results are served from an in-memory cache; first call after server start returns `cache_ready=false` while data loads — large libraries may take 20–30 minutes on first load. | ✓ | | ✓ |
+| `immich_duplicates_list` | List duplicate groups with analysis (format score, resolution, protection status). Paginated (`page`/`page_size`, default 50 groups/page). Results are served from an in-memory cache; first call after server start returns `cache_ready=false` while data loads — large libraries may take 20–30 minutes on first load. Album membership is indexed separately in the background (`album_index_ready`); until it's ready, protection is conservative (see below). | ✓ | | ✓ |
 | `immich_duplicates_delete` | Delete assets from duplicate groups (dry_run supported) | | ✓ | ✓ |
 | `immich_duplicates_dismiss` | Dismiss duplicate groups without deleting files (dry_run supported) | | ✓ | ✓ |
 
@@ -240,13 +240,22 @@ The response includes `total_groups`, `total_pages`, `page`, and `page_size` fie
 | `keep_id` | Recommended asset to retain (highest quality) |
 | `safe_to_delete_ids` | Assets not favorited and not in any album |
 | `protected_ids` | Assets that are favorited or in albums — require explicit user approval |
-| `needs_review` | `true` when protected assets appear among delete candidates |
+| `needs_review` | `true` when `review_reasons` is non-empty |
+| `review_reasons` | Why review is needed: `protected_assets`, `album_membership_unknown`, and/or `keep_id_differs_from_server_suggestion` |
+| `album_membership` | `"resolved"` once the background album index has finished building, `"unknown"` while it's still in progress |
+| `server_suggested_keep_ids` | Immich's own keep suggestion for the group (`suggestedKeepAssetIds`), for cross-checking against `keep_id` |
+
+Note: while `album_membership="unknown"`, `review_reasons` contains only `album_membership_unknown` — a per-asset `protected_assets` reason (e.g. from favorites) is not added separately, since every delete candidate is already protected wholesale until membership is resolved.
+
+Album membership can't be read off an individual asset — Immich's `AssetResponseDto` has no `albums` field — so it's derived by cross-referencing `/api/albums` with `/api/search/metadata` in a background task. **While that index is still building (`album_index_ready=false` in the top-level response), every delete candidate in a group is treated as protected** (`album_membership="unknown"`, `safe_to_delete_ids=[]`) rather than risking an unprotected asset that actually belongs to an album. This is conservative by design — protection defaults to "on" until membership is confirmed.
 
 #### Quality Priority for `keep_id` (highest to lowest)
 
 Live Photo > Format score > Resolution > File size
 
 Favorites and album membership are tiebreakers only — they do not override a quality difference. A favorited JPEG will not be recommended over an unfavorited RAW; instead the JPEG is listed in `protected_ids` for user review.
+
+**Known limitation**: locked assets (`visibility="locked"`) are excluded from the default `/api/search/metadata` results used to build the album index, so album membership for locked-and-in-an-album assets cannot be detected.
 
 #### Format Score (highest to lowest)
 

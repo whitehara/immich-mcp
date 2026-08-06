@@ -3,6 +3,7 @@ import logging
 import time
 from typing import Annotated
 
+import httpx
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -32,6 +33,17 @@ _cache_fetch_time: float = 0.0
 _prefetch_task: "asyncio.Task[None] | None" = None
 _CACHE_TTL: float = 3600.0  # seconds before a background refresh is triggered
 
+# Album-membership index, built in the background alongside the duplicate cache.
+# AssetResponseDto has no "albums" field, so album membership cannot be read off
+# an asset directly — it must be derived by cross-referencing /api/albums with
+# /api/search/metadata. Until this index is complete, protection decisions fall
+# back to the safe side (see _analyze_group).
+_album_asset_ids: set[str] | None = None
+_album_index_complete: bool = False
+
+_ALBUM_CHUNK_SIZE = 50
+_ALBUM_CHUNK_SIZE_FALLBACK = 10
+
 
 async def _fetch_into_cache() -> None:
     global _cache, _cache_fetch_time
@@ -41,6 +53,100 @@ async def _fetch_into_cache() -> None:
         _cache_fetch_time = time.monotonic()
     except Exception as exc:
         _log.error("Duplicate cache fetch failed: %s", exc)
+    await _fetch_album_index()
+
+
+async def _fetch_album_chunk_pages(client, album_ids_chunk: list[str]) -> set[str]:
+    """Fetch every asset ID belonging to any album in album_ids_chunk, across all pages."""
+    ids: set[str] = set()
+    page = 1
+    while True:
+        body = {
+            "albumIds": album_ids_chunk,
+            "size": 1000,
+            "page": page,
+            "withExif": False,
+            "withDeleted": True,
+        }
+        result = await client.post("/api/search/metadata", json=body)
+        assets_block = (result or {}).get("assets") or {}
+        for asset in assets_block.get("items", []):
+            if "id" in asset:
+                ids.add(asset["id"])
+        next_page = assets_block.get("nextPage")
+        if not next_page:
+            break
+        page = int(next_page)
+    return ids
+
+
+async def _fetch_album_index() -> None:
+    """Build the set of asset IDs that belong to at least one album.
+
+    Runs in the same background task as the duplicate cache fetch. On any
+    failure, partial results already accumulated in _album_asset_ids are kept
+    (they can only make protection MORE conservative, never less), but
+    _album_index_complete is left False so callers fall back to the safe
+    "unknown membership" path.
+    """
+    global _album_asset_ids, _album_index_complete
+    if _album_asset_ids is None:
+        _album_asset_ids = set()
+
+    client = get_client()
+    try:
+        albums = await client.get("/api/albums")
+    except Exception as exc:
+        _log.error("Album index fetch failed (album list): %s", exc)
+        return
+
+    album_ids = [a["id"] for a in (albums or []) if "id" in a]
+
+    try:
+        for start in range(0, len(album_ids), _ALBUM_CHUNK_SIZE):
+            chunk = album_ids[start : start + _ALBUM_CHUNK_SIZE]
+            try:
+                chunk_asset_ids = await _fetch_album_chunk_pages(client, chunk)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 400:
+                    raise
+                # Server rejected this chunk size; retry in smaller sub-chunks (D1).
+                chunk_asset_ids = set()
+                for sub_start in range(0, len(chunk), _ALBUM_CHUNK_SIZE_FALLBACK):
+                    sub_chunk = chunk[sub_start : sub_start + _ALBUM_CHUNK_SIZE_FALLBACK]
+                    chunk_asset_ids |= await _fetch_album_chunk_pages(client, sub_chunk)
+            _album_asset_ids |= chunk_asset_ids
+        _album_index_complete = True
+    except Exception as exc:
+        _log.error("Album index build failed: %s", exc)
+
+
+def _remove_deleted_assets_from_cache(deleted_ids: list[str]) -> None:
+    """Drop deleted assets from the in-memory duplicate cache.
+
+    Rebuilds _cache (rather than mutating entries in place) so any external
+    reference to a previous group dict is unaffected. Groups left with one or
+    fewer assets are no longer duplicates and are dropped entirely.
+    _cache_fetch_time is intentionally left untouched — this isn't a refresh,
+    the TTL clock keeps running from the original fetch.
+    """
+    global _cache, _album_asset_ids
+    deleted = set(deleted_ids)
+
+    if _album_asset_ids is not None:
+        _album_asset_ids = _album_asset_ids - deleted
+
+    if _cache is None:
+        return
+
+    new_cache = []
+    for entry in _cache:
+        remaining = [a for a in entry.get("assets", []) if a.get("id") not in deleted]
+        if len(remaining) > 1:
+            new_entry = dict(entry)
+            new_entry["assets"] = remaining
+            new_cache.append(new_entry)
+    _cache = new_cache
 
 
 def _format_score(mime_type: str | None) -> int:
@@ -53,20 +159,37 @@ def _format_score(mime_type: str | None) -> int:
     return 10
 
 
-def _analyze_group(assets: list[dict]) -> dict:
-    """Determine keep/delete recommendations for a duplicate group."""
+def _analyze_group(assets: list[dict], album_asset_ids: set[str] | None) -> dict:
+    """Determine keep/delete recommendations for a duplicate group.
+
+    album_asset_ids is the fully-built album-membership index, or None if the
+    background index build hasn't completed yet. When None, every delete
+    candidate is treated as protected — album membership genuinely can't be
+    read off an individual asset (AssetResponseDto has no "albums" field), so
+    "unknown" must be treated as "assume protected", not "assume safe".
+    """
     recommendations = []
     for asset in assets:
         exif = asset.get("exifInfo") or {}
-        width = exif.get("exifImageWidth") or exif.get("imageWidth") or 0
-        height = exif.get("exifImageHeight") or exif.get("imageHeight") or 0
+        top_width = asset.get("width")
+        top_height = asset.get("height")
+        if top_width and top_height:
+            resolution = top_width * top_height
+        else:
+            width = exif.get("exifImageWidth") or exif.get("imageWidth") or 0
+            height = exif.get("exifImageHeight") or exif.get("imageHeight") or 0
+            resolution = width * height
+
+        asset_id = asset["id"]
+        in_album = album_asset_ids is not None and asset_id in album_asset_ids
+
         score = {
-            "id": asset["id"],
+            "id": asset_id,
             "format_score": _format_score(asset.get("originalMimeType")),
-            "file_size": asset.get("fileSize") or 0,
-            "resolution": width * height,
+            "file_size": exif.get("fileSizeInByte") or 0,
+            "resolution": resolution,
             "is_favorite": asset.get("isFavorite", False),
-            "album_count": len(asset.get("albums") or []),
+            "in_album": in_album,
             "has_live_photo": bool(asset.get("livePhotoVideoId")),
             "is_trashed": asset.get("isTrashed", False),
         }
@@ -82,7 +205,7 @@ def _analyze_group(assets: list[dict]) -> dict:
             x["resolution"],
             x["file_size"],
             x["is_favorite"],
-            x["album_count"],
+            x["in_album"],
         ),
         reverse=True,
     )
@@ -90,16 +213,27 @@ def _analyze_group(assets: list[dict]) -> dict:
     keep = recommendations[0]
     delete_candidates = recommendations[1:]
 
-    protected = [
-        r for r in delete_candidates if r["is_favorite"] or r["album_count"] > 0
-    ]
-    safe_to_delete = [r for r in delete_candidates if not r["is_favorite"] and r["album_count"] == 0]
+    review_reasons: list[str] = []
+
+    if album_asset_ids is None:
+        album_membership = "unknown"
+        protected = list(delete_candidates)
+        safe_to_delete: list[dict] = []
+        review_reasons.append("album_membership_unknown")
+    else:
+        album_membership = "resolved"
+        protected = [r for r in delete_candidates if r["is_favorite"] or r["in_album"]]
+        safe_to_delete = [r for r in delete_candidates if not r["is_favorite"] and not r["in_album"]]
+        if protected:
+            review_reasons.append("protected_assets")
 
     return {
         "keep_id": keep["id"],
         "safe_to_delete_ids": [r["id"] for r in safe_to_delete],
         "protected_ids": [r["id"] for r in protected],
-        "needs_review": len(protected) > 0,
+        "needs_review": len(review_reasons) > 0,
+        "review_reasons": review_reasons,
+        "album_membership": album_membership,
     }
 
 
@@ -115,6 +249,12 @@ def register(mcp: FastMCP) -> None:
             "On first call after server start the cache is empty: the response will have "
             "cache_ready=false and status='prefetching' while data loads in the background — "
             "call again in a few minutes. "
+            "Album membership is indexed in the background separately (album_index_ready in the "
+            "response); while it is false, protection judgments are conservative — every delete "
+            "candidate in a group is treated as protected (analysis.album_membership='unknown') "
+            "rather than risking an unprotected asset that is actually in an album. "
+            "Each group's analysis also includes server_suggested_keep_ids (Immich's own "
+            "suggestion) for cross-checking against this tool's keep_id. "
             "Use page/page_size to paginate through all groups; check total_pages in the response."
         ),
         annotations=ToolAnnotations(title="immich List Duplicates", readOnlyHint=True, idempotentHint=True),
@@ -153,6 +293,8 @@ def register(mcp: FastMCP) -> None:
         start = (page - 1) * page_size
         end = start + page_size
 
+        album_ids_for_analysis = _album_asset_ids if _album_index_complete else None
+
         groups = []
         for entry in raw[start:end]:
             entry_assets = entry.get("assets", [])
@@ -164,11 +306,18 @@ def register(mcp: FastMCP) -> None:
                 "assets": entry_assets,
             }
             if analyze:
-                group["analysis"] = _analyze_group(entry_assets)
+                analysis = _analyze_group(entry_assets, album_ids_for_analysis)
+                suggested_keep_ids = entry.get("suggestedKeepAssetIds") or []
+                analysis["server_suggested_keep_ids"] = suggested_keep_ids
+                if suggested_keep_ids and analysis["keep_id"] not in suggested_keep_ids:
+                    analysis["needs_review"] = True
+                    analysis["review_reasons"].append("keep_id_differs_from_server_suggestion")
+                group["analysis"] = analysis
             groups.append(group)
 
         return {
             "cache_ready": True,
+            "album_index_ready": _album_index_complete,
             "total_groups": total_groups,
             "total_duplicates": total_duplicates,
             "page": page,
@@ -203,6 +352,7 @@ def register(mcp: FastMCP) -> None:
 
         client = get_client()
         await client.delete("/api/assets", json={"ids": asset_ids, "force": force})
+        _remove_deleted_assets_from_cache(asset_ids)
         return {
             "deleted_count": len(asset_ids),
             "asset_ids": asset_ids,
