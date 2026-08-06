@@ -174,3 +174,20 @@ async def test_create_adds_web_url(registered):
 
     assert "web_url" in result
     assert "new-alb" in result["web_url"]
+
+
+@pytest.mark.asyncio
+async def test_statistics(registered):
+    mcp, client = registered
+    client.get.return_value = {"owned": 3, "shared": 1, "notShared": 2}
+
+    result = await get_fn(mcp, "immich_albums_statistics")()
+
+    client.get.assert_called_once_with("/api/albums/statistics")
+    assert result == {"owned": 3, "shared": 1, "notShared": 2}
+
+
+def test_statistics_is_readonly(registered):
+    mcp, _ = registered
+    ann = get_annotations(mcp, "immich_albums_statistics")
+    assert ann.readOnlyHint is True

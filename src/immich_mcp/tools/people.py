@@ -5,6 +5,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from ..client import get_client
+from .search import _add_web_url_to_items
 
 
 def register(mcp: FastMCP) -> None:
@@ -67,6 +68,32 @@ def register(mcp: FastMCP) -> None:
             f"/api/people/{target_person_id}/merge",
             json={"ids": [source_person_id]},
         )
+
+    @mcp.tool(
+        name="immich_people_assets",
+        description=(
+            "List assets featuring a specific person. Internally a metadata search filtered by "
+            "personIds — equivalent to immich_search_metadata(person_ids=[person_id]). Immich v3 "
+            "has no /people/{id}/assets endpoint."
+        ),
+        annotations=ToolAnnotations(title="immich Person Assets", readOnlyHint=True, idempotentHint=True),
+    )
+    async def people_assets(
+        person_id: Annotated[str, Field(description="Person UUID")],
+        page: Annotated[int, Field(ge=1, description="Page number")] = 1,
+        page_size: Annotated[int, Field(ge=1, le=1000, description="Results per page")] = 50,
+        with_exif: Annotated[bool, Field(description="Include EXIF metadata in the results")] = True,
+    ) -> dict:
+        client = get_client()
+        body = {
+            "personIds": [person_id],
+            "page": page,
+            "size": page_size,
+            "withExif": with_exif,
+            "visibility": "timeline",
+        }
+        result = await client.post("/api/search/metadata", json=body)
+        return _add_web_url_to_items(result)
 
     @mcp.tool(
         name="immich_people_statistics",

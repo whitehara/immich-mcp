@@ -149,6 +149,29 @@ def _remove_deleted_assets_from_cache(deleted_ids: list[str]) -> None:
     _cache = new_cache
 
 
+def _remove_resolved_groups_from_cache(duplicate_ids: list[str], trashed_ids: list[str]) -> None:
+    """Drop resolved duplicate groups from the in-memory cache entirely.
+
+    Unlike _remove_deleted_assets_from_cache (asset-ID based), resolve makes Immich
+    consider the whole group solved server-side even when 2+ assets are kept — so the
+    group must be dropped by duplicateId, not filtered down by surviving asset count.
+    Rebuilds _cache rather than mutating in place, for the same reason as
+    _remove_deleted_assets_from_cache. _cache_fetch_time is left untouched (not a
+    refresh, the TTL clock keeps running from the original fetch).
+    """
+    global _cache, _album_asset_ids
+    resolved = set(duplicate_ids)
+    trashed = set(trashed_ids)
+
+    if _album_asset_ids is not None:
+        _album_asset_ids = _album_asset_ids - trashed
+
+    if _cache is None:
+        return
+
+    _cache = [entry for entry in _cache if entry.get("duplicateId") not in resolved]
+
+
 def _format_score(mime_type: str | None) -> int:
     if not mime_type:
         return 0
@@ -332,7 +355,9 @@ def register(mcp: FastMCP) -> None:
             "Delete specific assets from duplicate groups. "
             "Always run with dry_run=true first to confirm what will be deleted. "
             "Set force=true to permanently delete (bypass trash). "
-            "Do NOT delete assets that are favorited or belong to albums without explicit user approval."
+            "Do NOT delete assets that are favorited or belong to albums without explicit user approval. "
+            "Prefer immich_duplicates_resolve when resolving a whole duplicate group — it moves "
+            "assets to trash and clears the grouping in a single atomic call."
         ),
         annotations=ToolAnnotations(title="immich Delete Duplicate Assets", destructiveHint=True, idempotentHint=True),
     )
@@ -384,7 +409,92 @@ def register(mcp: FastMCP) -> None:
 
         client = get_client()
         await client.delete("/api/duplicates", json={"ids": duplicate_ids})
+        _remove_resolved_groups_from_cache(duplicate_ids, [])
         return {
             "dismissed_count": len(duplicate_ids),
             "duplicate_ids": duplicate_ids,
+        }
+
+    @mcp.tool(
+        name="immich_duplicates_resolve",
+        description=(
+            "Resolve a duplicate group atomically: mark which assets to keep and which to trash "
+            "in a single Immich API call, then clear the group from the duplicate list. Prefer "
+            "this over immich_duplicates_delete when resolving a group from "
+            "immich_duplicates_list. trash_asset_ids moves matched assets to trash (restorable "
+            "via Immich's trash, not permanent deletion). If keep_asset_ids is omitted, every "
+            "asset in the group not listed in trash_asset_ids is kept automatically — Immich "
+            "requires every asset in the group to be classified as either kept or trashed. "
+            "Always run with dry_run=true first."
+        ),
+        annotations=ToolAnnotations(title="immich Resolve Duplicate Group", destructiveHint=True, idempotentHint=True),
+    )
+    async def duplicates_resolve(
+        duplicate_id: Annotated[str, Field(description="Duplicate group ID (from immich_duplicates_list)")],
+        trash_asset_ids: Annotated[list[str], Field(description="Asset UUIDs to move to trash")],
+        keep_asset_ids: Annotated[
+            list[str] | None,
+            Field(description="Asset UUIDs to keep; if omitted, every other asset in the group is kept"),
+        ] = None,
+        dry_run: Annotated[bool, Field(description="Preview without making changes")] = True,
+    ) -> dict:
+        if not trash_asset_ids:
+            return {"error": "trash_asset_ids must not be empty"}
+
+        group = next((e for e in (_cache or []) if e.get("duplicateId") == duplicate_id), None)
+        group_asset_ids = {a["id"] for a in group.get("assets", [])} if group else None
+
+        if keep_asset_ids is None:
+            if group_asset_ids is None:
+                return {
+                    "error": (
+                        "duplicate_id not found in the cached duplicate list and keep_asset_ids "
+                        "was not provided; call immich_duplicates_list first, or pass "
+                        "keep_asset_ids explicitly"
+                    )
+                }
+            keep_asset_ids = sorted(group_asset_ids - set(trash_asset_ids))
+        elif group_asset_ids is not None:
+            missing = group_asset_ids - (set(keep_asset_ids) | set(trash_asset_ids))
+            if missing:
+                return {
+                    "error": (
+                        "Immich requires every asset in the group to be listed in either "
+                        "keep_asset_ids or trash_asset_ids"
+                    ),
+                    "missing_asset_ids": sorted(missing),
+                }
+
+        if dry_run:
+            return {
+                "dry_run": True,
+                "duplicate_id": duplicate_id,
+                "keep_asset_ids": keep_asset_ids,
+                "trash_asset_ids": trash_asset_ids,
+            }
+
+        client = get_client()
+        raw = await client.post(
+            "/api/duplicates/resolve",
+            json={
+                "groups": [
+                    {
+                        "duplicateId": duplicate_id,
+                        "keepAssetIds": keep_asset_ids,
+                        "trashAssetIds": trash_asset_ids,
+                    }
+                ]
+            },
+        )
+        entries = raw if isinstance(raw, list) else []
+        entry = next((e for e in entries if isinstance(e, dict) and e.get("id") == duplicate_id), None)
+        success = bool(entry and entry.get("success"))
+        if success:
+            _remove_resolved_groups_from_cache([duplicate_id], trash_asset_ids)
+        return {
+            "duplicate_id": duplicate_id,
+            "success": success,
+            "keep_asset_ids": keep_asset_ids,
+            "trash_asset_ids": trash_asset_ids,
+            "result": raw,
         }

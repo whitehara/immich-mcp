@@ -85,6 +85,25 @@ def test_merge_is_destructive(registered):
 
 
 @pytest.mark.asyncio
+async def test_person_assets(registered):
+    mcp, client = registered
+    client.post.return_value = {"assets": {"items": [{"id": "asset-1"}], "nextPage": None}}
+
+    result = await get_fn(mcp, "immich_people_assets")("p1")
+
+    _, kwargs = client.post.call_args
+    assert kwargs["json"]["personIds"] == ["p1"]
+    assert kwargs["json"]["visibility"] == "timeline"
+    assert "web_url" in result["assets"]["items"][0]
+
+
+def test_person_assets_is_readonly(registered):
+    mcp, _ = registered
+    ann = get_annotations(mcp, "immich_people_assets")
+    assert ann.readOnlyHint is True
+
+
+@pytest.mark.asyncio
 async def test_statistics(registered):
     mcp, client = registered
     client.get.return_value = {"assets": 42}

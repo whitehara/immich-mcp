@@ -29,6 +29,8 @@ _DESTRUCTIVE_DRY_RUN_TOOLS = (
     "immich_assets_bulk_update",
     "immich_duplicates_delete",
     "immich_duplicates_dismiss",
+    "immich_duplicates_resolve",
+    "immich_tags_assets_remove",
 )
 
 
@@ -82,6 +84,7 @@ HTTP: dict[str, dict | Callable[[Path], dict]] = {
         "album_id": "album-11111111-1111-1111-1111-111111111111",
         "asset_ids": ["asset-11111111-1111-1111-1111-111111111111"],
     },
+    "immich_albums_statistics": {},
     "immich_people_list": {},
     "immich_people_get": {"person_id": "person-11111111-1111-1111-1111-111111111111"},
     "immich_people_update": {"person_id": "person-11111111-1111-1111-1111-111111111111", "name": "New Name"},
@@ -90,12 +93,26 @@ HTTP: dict[str, dict | Callable[[Path], dict]] = {
         "source_person_id": "person-22222222-2222-2222-2222-222222222222",
     },
     "immich_people_statistics": {"person_id": "person-11111111-1111-1111-1111-111111111111"},
+    "immich_people_assets": {"person_id": "person-11111111-1111-1111-1111-111111111111"},
     "immich_tags_list": {},
     "immich_tags_get": {"tag_id": "tag-11111111-1111-1111-1111-111111111111"},
     "immich_tags_create": {"name": "Travel/Japan"},
     "immich_tags_update": {
         "tag_id": "tag-11111111-1111-1111-1111-111111111111",
         "color": "#ff0000",
+    },
+    "immich_tags_assets_add": {
+        "tag_id": "tag-11111111-1111-1111-1111-111111111111",
+        "asset_ids": ["asset-11111111-1111-1111-1111-111111111111"],
+    },
+    "immich_tags_assets_remove": {
+        "tag_id": "tag-11111111-1111-1111-1111-111111111111",
+        "asset_ids": ["asset-11111111-1111-1111-1111-111111111111"],
+        "dry_run": False,
+    },
+    "immich_tags_bulk_assign": {
+        "asset_ids": ["asset-11111111-1111-1111-1111-111111111111"],
+        "tag_ids": ["tag-11111111-1111-1111-1111-111111111111"],
     },
     "immich_tags_delete": {"tag_id": "tag-11111111-1111-1111-1111-111111111111"},
     "immich_shared_links_list": {},
@@ -111,6 +128,14 @@ HTTP: dict[str, dict | Callable[[Path], dict]] = {
     "immich_activities_create": {"album_id": "album-11111111-1111-1111-1111-111111111111", "type": "LIKE"},
     "immich_activities_delete": {"activity_id": "act-11111111-1111-1111-1111-111111111111"},
     "immich_activities_statistics": {"album_id": "album-11111111-1111-1111-1111-111111111111"},
+    # Must run before immich_duplicates_delete/immich_duplicates_dismiss below: both of
+    # those drop the "dup-11111111-..." group from the cache populated by the INTERNAL
+    # step, and resolve needs that group present to auto-derive keep_asset_ids (D23).
+    "immich_duplicates_resolve": {
+        "duplicate_id": "dup-11111111-1111-1111-1111-111111111111",
+        "trash_asset_ids": ["asset-22222222-2222-2222-2222-222222222222"],
+        "dry_run": False,
+    },
     "immich_duplicates_delete": {
         "asset_ids": ["asset-11111111-1111-1111-1111-111111111111"],
         "dry_run": False,

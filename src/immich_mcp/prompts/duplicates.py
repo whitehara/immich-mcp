@@ -51,12 +51,24 @@ Review and safely clean up duplicate photos in the Immich library.
 
 4. For each group, ask the user to choose one of the following actions:
 
-   **a) Delete duplicates** — keep the best asset, delete the rest
+   **a) Resolve the group (recommended)** — mark keep/trash and clear the grouping
+      in a single atomic call
+      - Call `immich_duplicates_resolve` with the group's `duplicate_id` and
+        `trash_asset_ids` (from `safe_to_delete_ids`, plus any `protected_ids` the
+        user explicitly approved). `keep_asset_ids` can usually be omitted — every
+        other asset in the group is kept automatically.
+      - `trash_asset_ids` moves matched assets to trash (restorable via Immich's
+        trash, not permanent deletion)
+      - Call with `dry_run=true` first to confirm, then `dry_run=false` to execute
+
+   **b) Delete individual assets** — use only when not resolving the whole group
+      (e.g. the user wants to delete a specific asset without touching the rest
+      of the group's duplicate status)
       - Call `immich_duplicates_delete` with `dry_run=true` first to confirm
       - Then call with `dry_run=false` to execute
       - Use `force=false` (trash) unless the user explicitly requests permanent deletion
 
-   **b) Dismiss duplicates** — assets are intentionally kept as separate copies
+   **c) Dismiss duplicates** — assets are intentionally kept as separate copies
       - Use this when the user considers the "duplicates" to be distinct files they want to keep
       - Call `immich_duplicates_dismiss` with the `duplicate_id` of the group
       - The assets are NOT deleted; only the duplicate grouping is removed

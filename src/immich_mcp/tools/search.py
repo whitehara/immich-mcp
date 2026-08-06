@@ -46,6 +46,9 @@ def register(mcp: FastMCP) -> None:
         album_ids: Annotated[list[str] | None, Field(description="Restrict results to these album UUIDs")] = None,
         is_not_in_album: Annotated[bool | None, Field(description="Only include assets not in any album")] = None,
         tag_ids: Annotated[list[str] | None, Field(description="Restrict results to these tag UUIDs")] = None,
+        ocr: Annotated[
+            str | None, Field(description="Text recognized inside the image (OCR), not the filename")
+        ] = None,
         with_exif: Annotated[bool, Field(description="Include EXIF metadata in the results")] = True,
         taken_after: Annotated[
             str | None, Field(description="ISO 8601 datetime with timezone, e.g. 2024-01-01T00:00:00.000Z "
@@ -83,6 +86,8 @@ def register(mcp: FastMCP) -> None:
             body["isNotInAlbum"] = is_not_in_album
         if tag_ids:
             body["tagIds"] = tag_ids
+        if ocr:
+            body["ocr"] = ocr
         if taken_after:
             body["takenAfter"] = normalize_datetime(taken_after)
         if taken_before:

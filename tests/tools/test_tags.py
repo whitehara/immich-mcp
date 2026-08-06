@@ -88,6 +88,76 @@ async def test_update_tag_rejects_invalid_color(registered):
 
 
 @pytest.mark.asyncio
+async def test_assets_add(registered):
+    mcp, client = registered
+    client.put.return_value = [{"id": "asset-1", "success": True}]
+
+    result = await get_fn(mcp, "immich_tags_assets_add")("t1", ["asset-1"])
+
+    client.put.assert_called_once_with("/api/tags/t1/assets", json={"ids": ["asset-1"]})
+    assert result["success_count"] == 1
+    assert result["failed"] == []
+
+
+@pytest.mark.asyncio
+async def test_assets_remove_dry_run(registered):
+    mcp, client = registered
+
+    result = await get_fn(mcp, "immich_tags_assets_remove")("t1", ["asset-1"])
+
+    client.delete.assert_not_called()
+    assert result["dry_run"] is True
+
+
+@pytest.mark.asyncio
+async def test_assets_remove_executes(registered):
+    mcp, client = registered
+    client.delete.return_value = [{"id": "asset-1", "success": True}]
+
+    result = await get_fn(mcp, "immich_tags_assets_remove")("t1", ["asset-1"], dry_run=False)
+
+    client.delete.assert_called_once_with("/api/tags/t1/assets", json={"ids": ["asset-1"]})
+    assert result["success_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_assets_remove_reports_failures(registered):
+    mcp, client = registered
+    client.delete.return_value = [{"id": "asset-1", "success": False, "error": "not_found"}]
+
+    result = await get_fn(mcp, "immich_tags_assets_remove")("t1", ["asset-1"], dry_run=False)
+
+    assert result["success_count"] == 0
+    assert result["failed"] == [{"id": "asset-1", "success": False, "error": "not_found"}]
+
+
+@pytest.mark.asyncio
+async def test_bulk_assign(registered):
+    mcp, client = registered
+    client.put.return_value = {"count": 2}
+
+    result = await get_fn(mcp, "immich_tags_bulk_assign")(["asset-1", "asset-2"], ["t1"])
+
+    client.put.assert_called_once_with(
+        "/api/tags/assets", json={"assetIds": ["asset-1", "asset-2"], "tagIds": ["t1"]}
+    )
+    assert result["count"] == 2
+
+
+def test_assets_remove_is_destructive(registered):
+    mcp, _ = registered
+    ann = get_annotations(mcp, "immich_tags_assets_remove")
+    assert ann.destructiveHint is True
+    assert ann.idempotentHint is True
+
+
+def test_assets_add_is_idempotent(registered):
+    mcp, _ = registered
+    ann = get_annotations(mcp, "immich_tags_assets_add")
+    assert ann.idempotentHint is True
+
+
+@pytest.mark.asyncio
 async def test_delete_tag(registered):
     mcp, client = registered
 

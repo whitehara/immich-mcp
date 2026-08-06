@@ -128,3 +128,12 @@ def register(mcp: FastMCP) -> None:
         return await client.delete(
             f"/api/albums/{album_id}/assets", json={"ids": asset_ids}
         )
+
+    @mcp.tool(
+        name="immich_albums_statistics",
+        description="Get counts of owned, shared, and not-shared albums.",
+        annotations=ToolAnnotations(title="immich Album Statistics", readOnlyHint=True, idempotentHint=True),
+    )
+    async def albums_statistics() -> dict:
+        client = get_client()
+        return await client.get("/api/albums/statistics")

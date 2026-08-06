@@ -32,7 +32,17 @@ Find and organize photos that lack tags, albums, or descriptions in the Immich l
    - Present grouping options to the user
    - Proceed with `immich/organize_album` workflow
 
-5. Report a summary:
+5. To actually apply tags once the user has confirmed a tagging plan:
+   - If the tag doesn't exist yet, create it with `immich_tags_create` (use `/` to
+     nest, e.g. `Travel/Japan`)
+   - For a single tag applied to many assets, use `immich_tags_assets_add` with the
+     tag's ID and the list of asset IDs
+   - For multiple tags applied to the same batch of assets in one call, use
+     `immich_tags_bulk_assign` instead (`asset_ids` × `tag_ids`)
+   - To undo a tagging mistake, `immich_tags_assets_remove` supports `dry_run=true`
+     to preview before removing
+
+6. Report a summary:
    - Count of assets with no album
    - Count of assets with no description
    - Count of assets with no recognized people

@@ -745,3 +745,176 @@ def test_dismiss_is_destructive(registered):
     ann = get_annotations(mcp, "immich_duplicates_dismiss")
     assert ann.destructiveHint is True
     assert ann.idempotentHint is True
+
+
+@pytest.mark.asyncio
+async def test_dismiss_removes_group_from_cache(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+
+    await get_fn(mcp, "immich_duplicates_dismiss")(["dup-1"], dry_run=False)
+
+    assert dup_mod._cache == []
+
+
+# ---------------------------------------------------------------------------
+# immich_duplicates_resolve
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_resolve_dry_run_default(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("keep-id"), make_asset("trash-id")]}
+    ]
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["trash-id"])
+
+    client.post.assert_not_called()
+    assert result["dry_run"] is True
+    assert result["keep_asset_ids"] == ["keep-id"]
+    assert result["trash_asset_ids"] == ["trash-id"]
+
+
+@pytest.mark.asyncio
+async def test_resolve_rejects_empty_trash_list(registered):
+    mcp, client = registered
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-1", [])
+
+    client.post.assert_not_called()
+    assert "error" in result
+
+
+@pytest.mark.asyncio
+async def test_resolve_auto_derives_keep_ids_from_cache(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {
+            "duplicateId": "dup-1",
+            "assets": [make_asset("a1"), make_asset("a2"), make_asset("a3")],
+        }
+    ]
+    client.post.return_value = [{"id": "dup-1", "success": True}]
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")(
+        "dup-1", ["a3"], dry_run=False
+    )
+
+    client.post.assert_called_once_with(
+        "/api/duplicates/resolve",
+        json={
+            "groups": [
+                {"duplicateId": "dup-1", "keepAssetIds": ["a1", "a2"], "trashAssetIds": ["a3"]}
+            ]
+        },
+    )
+    assert result["success"] is True
+
+
+@pytest.mark.asyncio
+async def test_resolve_errors_without_cache_or_explicit_keep_ids(registered):
+    mcp, client = registered
+    dup_mod._cache = []
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-unknown", ["trash-id"])
+
+    client.post.assert_not_called()
+    assert "error" in result
+
+
+@pytest.mark.asyncio
+async def test_resolve_validates_explicit_keep_ids_cover_group(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {
+            "duplicateId": "dup-1",
+            "assets": [make_asset("a1"), make_asset("a2"), make_asset("a3")],
+        }
+    ]
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")(
+        "dup-1", ["a3"], keep_asset_ids=["a1"], dry_run=False
+    )
+
+    client.post.assert_not_called()
+    assert "error" in result
+    assert result["missing_asset_ids"] == ["a2"]
+
+
+@pytest.mark.asyncio
+async def test_resolve_executes_with_explicit_keep_ids(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+    client.post.return_value = [{"id": "dup-1", "success": True}]
+
+    await get_fn(mcp, "immich_duplicates_resolve")(
+        "dup-1", ["a2"], keep_asset_ids=["a1"], dry_run=False
+    )
+
+    _, kwargs = client.post.call_args
+    assert kwargs["json"]["groups"][0]["keepAssetIds"] == ["a1"]
+
+
+@pytest.mark.asyncio
+async def test_resolve_removes_group_from_cache_even_with_multiple_keeps(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {
+            "duplicateId": "dup-1",
+            "assets": [make_asset("a1"), make_asset("a2"), make_asset("a3")],
+        }
+    ]
+    client.post.return_value = [{"id": "dup-1", "success": True}]
+
+    await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["a3"], dry_run=False)
+
+    # Even though 2 assets (a1, a2) remain, Immich resolved the whole group
+    # server-side — asset-count-based removal (as delete uses) would wrongly
+    # leave this group behind as a ghost.
+    assert dup_mod._cache == []
+
+
+@pytest.mark.asyncio
+async def test_resolve_updates_album_index_and_preserves_fetch_time(registered):
+    mcp, client = registered
+    fetch_time_before = 99999.0
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+    dup_mod._cache_fetch_time = fetch_time_before
+    dup_mod._album_asset_ids = {"a2", "other-id"}
+    dup_mod._album_index_complete = True
+    client.post.return_value = [{"id": "dup-1", "success": True}]
+
+    await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["a2"], dry_run=False)
+
+    assert dup_mod._album_asset_ids == {"other-id"}
+    assert dup_mod._cache_fetch_time == fetch_time_before
+
+
+@pytest.mark.asyncio
+async def test_resolve_does_not_touch_cache_on_server_failure(registered):
+    mcp, client = registered
+    dup_mod._cache = [
+        {"duplicateId": "dup-1", "assets": [make_asset("a1"), make_asset("a2")]}
+    ]
+    client.post.return_value = [
+        {"id": "dup-1", "success": False, "error": "validation"}
+    ]
+
+    result = await get_fn(mcp, "immich_duplicates_resolve")("dup-1", ["a2"], dry_run=False)
+
+    assert result["success"] is False
+    assert len(dup_mod._cache) == 1
+
+
+def test_resolve_is_destructive(registered):
+    mcp, _ = registered
+    ann = get_annotations(mcp, "immich_duplicates_resolve")
+    assert ann.destructiveHint is True
+    assert ann.idempotentHint is True

@@ -13,6 +13,17 @@ this suite depends on:
     per-group analysis path actually runs.
 Everything else falls back to an empty collection ([] for GET, {} otherwise) — never
 None, so callers that access `.get(...)` on the result don't need extra guarding.
+
+D22 (phase 5) adds four more explicit routes: the generic {} fallback is a dict shape
+that four endpoints don't actually return (Immich returns arrays or a differently-keyed
+dict for these), so a tool's post-processing of the fallback would silently no-op
+instead of exercising the real path:
+  - POST /api/duplicates/resolve and PUT|DELETE /api/tags/{id}/assets all return
+    BulkIdResponseDto[] (a list of {id, success}), not {}.
+  - PUT /api/tags/assets returns TagBulkAssetsResponseDto ({"count": n}), not {}.
+  - GET /api/albums/statistics returns {"owned", "shared", "notShared"} and must be
+    matched *before* the GET /api/albums/ prefix rule below, or it gets the album-shaped
+    fallback instead.
 """
 
 from dataclasses import dataclass, field
@@ -70,6 +81,14 @@ class RecordingClient:
                     ],
                 }
             ]
+        if method == "POST" and path == "/api/duplicates/resolve":
+            return [{"id": "dup-11111111-1111-1111-1111-111111111111", "success": True}]
+        if method in ("PUT", "DELETE") and path.startswith("/api/tags/") and path.endswith("/assets"):
+            return [{"id": "asset-11111111-1111-1111-1111-111111111111", "success": True}]
+        if method == "PUT" and path == "/api/tags/assets":
+            return {"count": 1}
+        if method == "GET" and path == "/api/albums/statistics":
+            return {"owned": 1, "shared": 0, "notShared": 1}
         if method == "GET" and path.startswith("/api/albums/"):
             # albums.py's _add_album_web_url() calls album.get("assets", []) on
             # whatever GET /api/albums/{id} returns; the general GET fallback below
