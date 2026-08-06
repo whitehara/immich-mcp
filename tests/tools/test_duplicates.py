@@ -1,9 +1,11 @@
 import asyncio
 
 import pytest
+
 import immich_mcp.tools.duplicates as dup_mod
 from immich_mcp.tools import duplicates
 from immich_mcp.tools.duplicates import _analyze_group, _fetch_album_index
+
 from .conftest import get_annotations, get_fn
 
 

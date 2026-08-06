@@ -4,8 +4,9 @@ import os
 os.environ.setdefault("IMMICH_BASE_URL", "https://immich.test")
 os.environ.setdefault("IMMICH_API_KEY", "test-api-key")
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 
 
 @pytest.fixture

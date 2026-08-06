@@ -1,5 +1,7 @@
 import pytest
+
 from immich_mcp.tools import activities
+
 from .conftest import get_annotations, get_fn
 
 
@@ -41,6 +43,7 @@ async def test_create_comment(registered):
         "album-1", "comment", comment="Great photo!"
     )
 
+    assert result == {"id": "act-1", "type": "comment"}
     _, kwargs = client.post.call_args
     assert kwargs["json"]["albumId"] == "album-1"
     assert kwargs["json"]["type"] == "comment"

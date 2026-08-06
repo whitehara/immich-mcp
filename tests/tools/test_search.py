@@ -1,5 +1,7 @@
 import pytest
+
 from immich_mcp.tools import search
+
 from .conftest import get_annotations, get_fn
 
 

@@ -1,5 +1,7 @@
 import pytest
+
 from immich_mcp.tools import shared_links
+
 from .conftest import get_annotations, get_fn
 
 

@@ -219,7 +219,10 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(
         name="immich_assets_delete",
-        description="Delete one or more assets. Set force=true to permanently delete (skip trash). Always use dry_run=true first to preview.",
+        description=(
+            "Delete one or more assets. Set force=true to permanently delete (skip trash). "
+            "Always use dry_run=true first to preview."
+        ),
         annotations=ToolAnnotations(title="immich Delete Assets", destructiveHint=True, idempotentHint=True),
     )
     async def assets_delete(
