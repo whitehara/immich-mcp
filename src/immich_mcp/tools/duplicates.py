@@ -421,11 +421,14 @@ def register(mcp: FastMCP) -> None:
             "Resolve a duplicate group atomically: mark which assets to keep and which to trash "
             "in a single Immich API call, then clear the group from the duplicate list. Prefer "
             "this over immich_duplicates_delete when resolving a group from "
-            "immich_duplicates_list. trash_asset_ids moves matched assets to trash (restorable "
-            "via Immich's trash, not permanent deletion). If keep_asset_ids is omitted, every "
-            "asset in the group not listed in trash_asset_ids is kept automatically — Immich "
-            "requires every asset in the group to be classified as either kept or trashed. "
-            "Always run with dry_run=true first."
+            "immich_duplicates_list. Whether trash_asset_ids moves assets to trash (restorable) "
+            "or deletes them permanently depends on the server's trash feature setting — check "
+            "immich_capabilities first. If trash is disabled, prefer immich_duplicates_delete "
+            "(force=false) followed by immich_duplicates_dismiss instead, which always goes to "
+            "trash regardless of that setting. If keep_asset_ids is omitted, every asset in the "
+            "group not listed in trash_asset_ids is kept automatically — Immich requires every "
+            "asset in the group to be classified as either kept or trashed. Always run with "
+            "dry_run=true first."
         ),
         annotations=ToolAnnotations(title="immich Resolve Duplicate Group", destructiveHint=True, idempotentHint=True),
     )

@@ -252,11 +252,17 @@ UTC datetime — Immich v3 rejects timezone-less datetime strings outright.
 | `immich_duplicates_delete` | Delete assets from duplicate groups (dry_run supported) | | ✓ | ✓ |
 | `immich_duplicates_dismiss` | Dismiss duplicate groups without deleting files (dry_run supported) | | ✓ | ✓ |
 
-`immich_duplicates_resolve`'s `trash_asset_ids` moves matched assets to trash
-(restorable via Immich's trash, not permanent deletion — confirmed against a real
-Immich v3.1.0 server). If `keep_asset_ids` is omitted, every other asset in the group
-is kept automatically; Immich requires every asset in a group to be classified as
-either kept or trashed.
+Whether `immich_duplicates_resolve`'s `trash_asset_ids` moves matched assets to
+trash (restorable) or deletes them permanently depends on the target server's
+trash feature setting (`GET /api/server/features`, surfaced by
+`immich_capabilities`) — Immich v3.1.0's `resolveGroup()` skips the trash
+entirely and deletes files on disk when that feature is disabled server-wide.
+If keep/trash from a duplicate group is going to happen on a server where you
+haven't confirmed trash is enabled, use `immich_duplicates_delete(force=false)`
+followed by `immich_duplicates_dismiss` instead — that path always goes to
+trash regardless of the server's trash setting. If `keep_asset_ids` is
+omitted, every other asset in the group is kept automatically; Immich requires
+every asset in a group to be classified as either kept or trashed.
 
 #### Pagination
 
