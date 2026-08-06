@@ -8,7 +8,9 @@ version = "0.1.0"
 description = "MCP server for Immich photo management with duplicate detection"
 requires-python = ">=3.11"
 dependencies = [
-    "mcp[cli]>=1.6.0",
+    # mcp 2.x removed the mcp.server.fastmcp package this project depends on;
+    # v2 API migration is tracked separately (see .claude/ROADMAP.md).
+    "mcp[cli]>=1.7.0,<2.0.0",
     "httpx>=0.27.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
