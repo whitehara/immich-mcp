@@ -23,6 +23,8 @@ async def test_metadata_search_minimal(registered):
     assert path[0] == "/api/search/metadata"
     assert kwargs["json"]["page"] == 1
     assert kwargs["json"]["size"] == 50
+    assert kwargs["json"]["withExif"] is True
+    assert kwargs["json"]["visibility"] == "timeline"
 
 
 @pytest.mark.asyncio
@@ -46,8 +48,8 @@ async def test_metadata_search_with_filters(registered):
     assert body["city"] == "Tokyo"
     assert body["country"] == "Japan"
     assert body["make"] == "Sony"
-    assert body["takenAfter"] == "2024-01-01"
-    assert body["takenBefore"] == "2024-12-31"
+    assert body["takenAfter"] == "2024-01-01T00:00:00.000Z"
+    assert body["takenBefore"] == "2024-12-31T23:59:59.999Z"
     assert body["isFavorite"] is True
 
 
@@ -56,10 +58,37 @@ async def test_metadata_search_with_person(registered):
     mcp, client = registered
     client.post.return_value = {}
 
-    await get_fn(mcp, "immich_search_metadata")(person_id="person-uuid")
+    await get_fn(mcp, "immich_search_metadata")(person_ids=["person-uuid"])
 
     _, kwargs = client.post.call_args
-    assert kwargs["json"]["personId"] == "person-uuid"
+    assert kwargs["json"]["personIds"] == ["person-uuid"]
+
+
+@pytest.mark.asyncio
+async def test_metadata_search_album_and_tag_filters(registered):
+    mcp, client = registered
+    client.post.return_value = {}
+
+    await get_fn(mcp, "immich_search_metadata")(
+        album_ids=["album-1"], is_not_in_album=True, tag_ids=["tag-1"]
+    )
+
+    _, kwargs = client.post.call_args
+    body = kwargs["json"]
+    assert body["albumIds"] == ["album-1"]
+    assert body["isNotInAlbum"] is True
+    assert body["tagIds"] == ["tag-1"]
+
+
+@pytest.mark.asyncio
+async def test_metadata_search_explicit_visibility_overrides_default(registered):
+    mcp, client = registered
+    client.post.return_value = {}
+
+    await get_fn(mcp, "immich_search_metadata")(visibility="archive")
+
+    _, kwargs = client.post.call_args
+    assert kwargs["json"]["visibility"] == "archive"
 
 
 def test_metadata_is_readonly(registered):
@@ -79,6 +108,7 @@ async def test_smart_search_sends_query(registered):
 
     _, kwargs = client.post.call_args
     assert kwargs["json"]["query"] == "sunset at the beach"
+    assert kwargs["json"]["visibility"] == "timeline"
     assert client.post.call_args[0][0] == "/api/search/smart"
 
 

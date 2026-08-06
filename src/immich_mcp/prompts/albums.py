@@ -16,20 +16,21 @@ Organize the Immich photo library by creating and populating albums intelligentl
    - By location: "Group photos by city/country"
 
 2. Gather relevant assets:
-   - Use `immich.search.metadata` for date, location, camera, or filename filters
-   - Use `immich.search.smart` for semantic queries (e.g. "beach vacation", "birthday party")
-   - Use `immich.people.list` + `immich.search.metadata` with `person_id` for person-based albums
+   - Use `immich_search_metadata` for date, location, camera, or filename filters
+   - Use `immich_search_smart` for semantic queries (e.g. "beach vacation", "birthday party")
+   - Use `immich_people_list` + `immich_search_metadata` with `person_ids` (pass the
+     person's id as a single-element list) for person-based albums
 
 3. Check for existing albums:
-   - Call `immich.albums.list` to avoid creating duplicates
+   - Call `immich_albums_list` to avoid creating duplicates
    - If a matching album exists, ask the user whether to add assets to it or create a new one
 
 4. Create and populate:
-   - Call `immich.albums.create` with a descriptive name and optional initial asset_ids
-   - If the album already exists, use `immich.albums.add_assets`
+   - Call `immich_albums_create` with a descriptive name and optional initial asset_ids
+   - If the album already exists, use `immich_albums_add_assets`
 
 5. Verify the result:
-   - Call `immich.albums.get` to confirm the album contains the expected assets
+   - Call `immich_albums_get` to confirm the album contains the expected assets
    - Report: album name, asset count, date range of contents
 
 ## Naming Conventions
@@ -44,7 +45,7 @@ Organize the Immich photo library by creating and populating albums intelligentl
 
 ## Tips
 
-- Prefer `immich.search.smart` for natural-language event descriptions
+- Prefer `immich_search_smart` for natural-language event descriptions
 - For large result sets (>500 assets), break into multiple searches and merge IDs
 - Always confirm the final asset count with the user before creating the album
 - If assets belong to multiple categories, add them to all relevant albums

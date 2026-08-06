@@ -14,27 +14,29 @@ def registered(mcp, patch_client):
 @pytest.mark.asyncio
 async def test_list_default_params(registered):
     mcp, client = registered
-    client.get.return_value = []
+    client.post.return_value = {"assets": {"items": [], "nextPage": None}}
 
     await get_fn(mcp, "immich_assets_list")()
 
-    client.get.assert_called_once_with("/api/assets", params={"page": 1, "pageSize": 50})
+    client.post.assert_called_once_with(
+        "/api/search/metadata", json={"page": 1, "size": 50, "withExif": True, "withDeleted": False}
+    )
 
 
 @pytest.mark.asyncio
 async def test_list_with_filters(registered):
     mcp, client = registered
-    client.get.return_value = []
+    client.post.return_value = {"assets": {"items": [], "nextPage": None}}
 
     await get_fn(mcp, "immich_assets_list")(
-        is_favorite=True, is_archived=False, type="IMAGE", page=2, page_size=10
+        is_favorite=True, visibility="archive", type="IMAGE", page=2, page_size=10
     )
 
-    _, kwargs = client.get.call_args
-    assert kwargs["params"]["isFavorite"] is True
-    assert kwargs["params"]["isArchived"] is False
-    assert kwargs["params"]["type"] == "IMAGE"
-    assert kwargs["params"]["page"] == 2
+    _, kwargs = client.post.call_args
+    assert kwargs["json"]["isFavorite"] is True
+    assert kwargs["json"]["visibility"] == "archive"
+    assert kwargs["json"]["type"] == "IMAGE"
+    assert kwargs["json"]["page"] == 2
 
 
 def test_list_is_readonly(registered):
@@ -89,7 +91,7 @@ async def test_update_all_fields(registered):
     _, kwargs = client.put.call_args
     assert kwargs["json"] == {
         "isFavorite": False,
-        "isArchived": True,
+        "visibility": "archive",
         "description": "test",
         "rating": 4,
     }
@@ -124,13 +126,15 @@ async def test_bulk_update_executes_when_not_dry_run(registered):
     client.put.return_value = {}
 
     await get_fn(mcp, "immich_assets_bulk_update")(
-        ["id1", "id2"], is_favorite=True, dry_run=False
+        ["id1", "id2"], is_favorite=True, is_archived=True, dry_run=False
     )
 
     client.put.assert_called_once()
     _, kwargs = client.put.call_args
     assert kwargs["json"]["ids"] == ["id1", "id2"]
     assert kwargs["json"]["isFavorite"] is True
+    assert kwargs["json"]["visibility"] == "archive"
+    assert "isArchived" not in kwargs["json"]
 
 
 # --- immich.assets.delete ---
@@ -211,12 +215,14 @@ async def test_get_includes_web_url(registered):
 @pytest.mark.asyncio
 async def test_list_includes_web_url_per_asset(registered):
     mcp, client = registered
-    client.get.return_value = [{"id": "a1"}, {"id": "a2"}]
+    client.post.return_value = {"assets": {"items": [{"id": "a1"}, {"id": "a2"}], "nextPage": None}}
 
     result = await get_fn(mcp, "immich_assets_list")()
 
-    assert all("web_url" in a for a in result)
-    assert "a1" in result[0]["web_url"]
+    assert result["count"] == 2
+    assert result["next_page"] is None
+    assert all("web_url" in a for a in result["items"])
+    assert "a1" in result["items"][0]["web_url"]
 
 
 # --- immich.assets.view ---
@@ -257,7 +263,8 @@ async def test_upload_from_file_path(registered, tmp_path):
     client.post.assert_called_once()
     _, kwargs = client.post.call_args
     assert kwargs["files"]["assetData"][0] == "photo.jpg"
-    assert kwargs["data"]["deviceId"] == "immich-mcp"
+    assert "deviceId" not in kwargs["data"]
+    assert "deviceAssetId" not in kwargs["data"]
     assert result["id"] == "new-asset"
     assert "web_url" in result
 
@@ -292,16 +299,14 @@ async def test_upload_from_url(registered):
 
 
 @pytest.mark.asyncio
-async def test_upload_custom_device_asset_id(registered, tmp_path):
+async def test_upload_custom_filename(registered, tmp_path):
     mcp, client = registered
     client.post.return_value = {"id": "x"}
 
     f = tmp_path / "img.png"
     f.write_bytes(b"data")
 
-    await get_fn(mcp, "immich_assets_upload")(
-        str(f), device_asset_id="my-device-id-123"
-    )
+    await get_fn(mcp, "immich_assets_upload")(str(f), filename="renamed.png")
 
     _, kwargs = client.post.call_args
-    assert kwargs["data"]["deviceAssetId"] == "my-device-id-123"
+    assert kwargs["files"]["assetData"][0] == "renamed.png"
