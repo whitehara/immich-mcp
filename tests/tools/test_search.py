@@ -83,6 +83,17 @@ async def test_metadata_search_album_and_tag_filters(registered):
 
 
 @pytest.mark.asyncio
+async def test_metadata_search_ocr(registered):
+    mcp, client = registered
+    client.post.return_value = {}
+
+    await get_fn(mcp, "immich_search_metadata")(ocr="passport")
+
+    _, kwargs = client.post.call_args
+    assert kwargs["json"]["ocr"] == "passport"
+
+
+@pytest.mark.asyncio
 async def test_metadata_search_explicit_visibility_overrides_default(registered):
     mcp, client = registered
     client.post.return_value = {}

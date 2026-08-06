@@ -161,7 +161,7 @@ Each tool also carries a human-readable `title` annotation used by MCP clients f
 
 | Tool | Description | R | D | I |
 |------|-------------|:-:|:-:|:-:|
-| `immich_search_metadata` | Filter by date, type, location, camera, person, album, tag, filename | ✓ | | |
+| `immich_search_metadata` | Filter by date, type, location, camera, person, album, tag, OCR text, filename | ✓ | | |
 | `immich_search_smart` | Semantic/CLIP search with natural language queries | ✓ | | |
 | `immich_search_explore` | Discover popular places, people, and things | ✓ | | ✓ |
 
@@ -182,6 +182,7 @@ to search a different state.
 | `immich_albums_delete` | Delete an album (assets are not deleted) | | ✓ | ✓ |
 | `immich_albums_add_assets` | Add assets to an album | | | ✓ |
 | `immich_albums_remove_assets` | Remove assets from an album | | | ✓ |
+| `immich_albums_statistics` | Get counts of owned, shared, and not-shared albums | ✓ | | ✓ |
 
 **v3.1.0 breaking change**: `immich_albums_list`'s `shared` parameter was renamed to
 `is_shared`, and `is_owned`/`name` filters were added (Immich v3 renamed the underlying
@@ -199,6 +200,7 @@ list an album's assets instead.
 | `immich_people_update` | Update name or visibility | | | ✓ |
 | `immich_people_merge` | Merge two face clusters | | ✓ | |
 | `immich_people_statistics` | Get asset count for a person | ✓ | | ✓ |
+| `immich_people_assets` | List assets featuring a person (shortcut for `immich_search_metadata` with `person_ids`) | ✓ | | ✓ |
 
 ### Tags
 
@@ -208,6 +210,9 @@ list an album's assets instead.
 | `immich_tags_get` | Get a tag by ID | ✓ | | ✓ |
 | `immich_tags_create` | Create a tag (use `/` for nested tags) | | | |
 | `immich_tags_update` | Update a tag's color | | | ✓ |
+| `immich_tags_assets_add` | Add assets to a tag | | | ✓ |
+| `immich_tags_assets_remove` | Remove assets from a tag (dry_run supported) | | ✓ | ✓ |
+| `immich_tags_bulk_assign` | Assign multiple tags to multiple assets in one call | | | ✓ |
 | `immich_tags_delete` | Delete a tag | | ✓ | ✓ |
 
 **v3.1.0 breaking change**: `immich_tags_update` no longer accepts a `name` parameter —
@@ -243,8 +248,15 @@ UTC datetime — Immich v3 rejects timezone-less datetime strings outright.
 | Tool | Description | R | D | I |
 |------|-------------|:-:|:-:|:-:|
 | `immich_duplicates_list` | List duplicate groups with analysis (format score, resolution, protection status). Paginated (`page`/`page_size`, default 50 groups/page). Results are served from an in-memory cache; first call after server start returns `cache_ready=false` while data loads — large libraries may take 20–30 minutes on first load. Album membership is indexed separately in the background (`album_index_ready`); until it's ready, protection is conservative (see below). | ✓ | | ✓ |
+| `immich_duplicates_resolve` | Resolve a duplicate group atomically: mark keep/trash and clear the grouping in one call (dry_run supported, recommended over `immich_duplicates_delete`) | | ✓ | ✓ |
 | `immich_duplicates_delete` | Delete assets from duplicate groups (dry_run supported) | | ✓ | ✓ |
 | `immich_duplicates_dismiss` | Dismiss duplicate groups without deleting files (dry_run supported) | | ✓ | ✓ |
+
+`immich_duplicates_resolve`'s `trash_asset_ids` moves matched assets to trash
+(restorable via Immich's trash, not permanent deletion — confirmed against a real
+Immich v3.1.0 server). If `keep_asset_ids` is omitted, every other asset in the group
+is kept automatically; Immich requires every asset in a group to be classified as
+either kept or trashed.
 
 #### Pagination
 
