@@ -6,6 +6,8 @@ build-backend = "hatchling.build"
 name = "immich-mcp"
 version = "0.1.0"
 description = "MCP server for Immich photo management with duplicate detection"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     # mcp 2.x removed the mcp.server.fastmcp package this project depends on;

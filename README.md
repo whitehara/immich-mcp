@@ -2,6 +2,8 @@
 
 MCP server for [Immich](https://immich.app/) photo management. Provides AI-accessible tools for browsing, searching, organizing, and managing your self-hosted photo library — including duplicate detection and safe deletion workflows.
 
+This project is based on [barryw/ImmichMCP](https://github.com/barryw/ImmichMCP) (C#), rewritten in Python with duplicate detection added.
+
 ## Features
 
 - **40+ MCP tools** covering assets, albums, search, people, tags, shared links, activities, and duplicates
@@ -384,3 +386,9 @@ IMMICH_LIVE_BASE_URL=https://your-immich-server \
 IMMICH_LIVE_API_KEY=your-api-key \
 pytest -m live
 ```
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
+
+This project is based on [barryw/ImmichMCP](https://github.com/barryw/ImmichMCP), Copyright (c) 2026 Barry Walker, also released under the MIT License.

@@ -4,7 +4,7 @@ WORKDIR /app
 
 RUN pip install uv
 
-COPY pyproject.toml .
+COPY pyproject.toml LICENSE ./
 COPY src/ src/
 
 RUN uv pip install --system -e .
