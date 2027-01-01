@@ -112,12 +112,37 @@ immich-mcp --transport stdio
 
 ### HTTP (Docker / remote)
 
+> **Breaking change**: the HTTP transports (`streamable-http`, `sse`) now refuse to start unless
+> `MCP_AUTH_MODE` is set. The Docker image sets it to `cloudflare-access`, so you must either
+> provide the Cloudflare Access settings below or explicitly opt out with `MCP_AUTH_MODE=disabled`.
+> stdio is not affected.
+
 ```bash
 docker run -e IMMICH_BASE_URL=https://photos.example.com \
            -e IMMICH_API_KEY=your-api-key \
+           -e CF_ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com \
+           -e CF_ACCESS_AUD=your-access-application-aud-tag \
            -p 8000:8000 \
            ghcr.io/whitehara/immich-mcp:latest
 ```
+
+#### Authentication (HTTP transports)
+
+With `MCP_AUTH_MODE=cloudflare-access`, put the server behind a
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/) self-hosted
+application with Managed OAuth. The server itself verifies the `Cf-Access-Jwt-Assertion` header
+(RS256 signature, issuer, audience, expiry) on every path, so requests that bypass Access are
+rejected with 403 (503 if the signing keys cannot be fetched).
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `MCP_AUTH_MODE` | Yes | `cloudflare-access`, or `disabled` to run without any authentication |
+| `CF_ACCESS_TEAM_DOMAIN` | With `cloudflare-access` | `https://<team>.cloudflareaccess.com` |
+| `CF_ACCESS_AUD` | With `cloudflare-access` | Audience (AUD) tag of the Access application (64 hex characters) |
+| `CF_ACCESS_ALLOWED_EMAILS` | No | Comma-separated list; when set, the JWT `email` must match |
+
+`MCP_AUTH_MODE=disabled` leaves full read/write access to your library open to anyone who can
+reach the port. Use it only on a trusted, isolated network or behind another authenticating proxy.
 
 Or build locally with `docker compose up`.
 

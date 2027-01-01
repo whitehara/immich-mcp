@@ -11,6 +11,8 @@ RUN uv pip install --system -e .
 
 ENV IMMICH_BASE_URL=""
 ENV IMMICH_API_KEY=""
+# HTTP transports verify the Cloudflare Access JWT unless this is explicitly set to "disabled".
+ENV MCP_AUTH_MODE=cloudflare-access
 
 EXPOSE 8000
 
